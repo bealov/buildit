@@ -235,7 +235,8 @@ await new Promise(r=>server.listen(PORT,'127.0.0.1',r));
 
 // ---------------------------------------------------------------------------
 const browser=await chromium.launch();
-const context=await browser.newContext({viewport:{width:Number(process.env.E2E_WIDTH||390),height:844}});
+const MOBILE=Number(process.env.E2E_WIDTH||390)<=600;
+const context=await browser.newContext({viewport:{width:Number(process.env.E2E_WIDTH||390),height:844},hasTouch:MOBILE,isMobile:MOBILE});
 const page=await context.newPage();
 const errors=[];page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='error'&&!/Failed to load resource/.test(m.text()))errors.push(m.text())});
 const shot=async n=>{if(process.env.E2E_SHOTS)await page.waitForTimeout(400),await page.screenshot({path:join(process.env.E2E_SHOTS,n+'.png'),fullPage:true})};
@@ -243,6 +244,9 @@ let steps=0;const step=async(name,fn)=>{try{await fn()}catch(e){if(process.env.E
 const text=()=>page.locator('body').innerText();
 const ls=()=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).map(k=>[k,localStorage.getItem(k)])));
 const openFilters=async()=>{const t=page.locator('.filters-toggle:visible');if(await t.count()&&await t.getAttribute('aria-expanded')==='false')await t.click()};
+const chip=(group,name)=>page.getByRole('group',{name:'Sugestii: '+group}).filter({visible:true}).getByRole('button',{name,exact:true});
+const press=async l=>{if(MOBILE)await l.tap();else await l.click()};
+const toggleFilters=async()=>{if(MOBILE)await press(page.locator('.filters-toggle:visible'))};
 const login=async u=>{await page.getByLabel('Email',{exact:true}).fill(u.email);await page.getByLabel('Parolă',{exact:true}).fill(u.password);await page.getByRole('button',{name:'Intră în cont'}).click()};
 
 try{
@@ -391,8 +395,8 @@ try{
  });
  await step('filtre: competență, rol, minimum ore (necompletat ≠ 0), resetare, valoare invalidă',async()=>{
   await openFilters();
-  await page.getByLabel('Competență').fill('PROGRAM');await waitCards(1);assert.deepEqual(await names(),['Cora Pop']);
-  await page.getByLabel('Competență').fill('zzz');await page.getByText('Nicio persoană nu corespunde filtrelor').waitFor();
+  await page.getByRole('textbox',{name:'Competență',exact:true}).fill('PROGRAM');await waitCards(1);assert.deepEqual(await names(),['Cora Pop']);
+  await page.getByRole('textbox',{name:'Competență',exact:true}).fill('zzz');await page.getByText('Nicio persoană nu corespunde filtrelor').waitFor();
   await page.getByRole('button',{name:'Resetează filtrele'}).first().click();await waitCards(12);
   await page.getByLabel('Rol dorit').selectOption('membru_echipa');await waitCards(1);assert.deepEqual(await names(),['Cora Pop']);
   await page.getByRole('button',{name:'Resetează filtrele'}).first().click();await waitCards(12);
@@ -401,6 +405,19 @@ try{
   assert.deepEqual((await names()).sort(),['Cora Pop','Dan Nou']);
   await page.getByLabel('Minimum ore/săptămână').fill('0');await page.getByText('între 1 și 168').waitFor();
   await page.getByRole('button',{name:'Resetează filtrele'}).first().click();await waitCards(12);
+ });
+ await step('sugestii de competență (Descoperă oameni): atingere, scriere manuală, închidere/redeschidere, resetare',async()=>{
+  const box=page.getByRole('textbox',{name:'Competență',exact:true});
+  await press(chip('Competență','Programare'));await waitCards(1);assert.deepEqual(await names(),['Cora Pop']);
+  assert.equal(await box.inputValue(),'Programare');assert.equal(await chip('Competență','Programare').getAttribute('aria-pressed'),'true');
+  await press(chip('Competență','Programare'));await waitCards(12);assert.equal(await box.inputValue(),'','a doua atingere elimină sugestia');
+  await box.fill('  DESIGN ');await waitCards(1);assert.equal(await chip('Competență','Design').getAttribute('aria-pressed'),'true','scrierea manuală marchează sugestia echivalentă');
+  await box.fill('Program');await waitCards(1);assert.equal(await page.getByRole('group',{name:'Sugestii: Competență'}).filter({visible:true}).locator('[aria-pressed="true"]').count(),0,'text propriu: nicio sugestie marcată');
+  await box.fill('Juridic');await page.getByText('Nicio persoană nu corespunde filtrelor').waitFor();
+  await box.fill('Program');await waitCards(1);
+  if(MOBILE){await toggleFilters();assert.equal(await box.isVisible(),false);await page.getByText('Filtre (1 activ)').waitFor();await toggleFilters();assert.equal(await box.inputValue(),'Program','valoarea rămâne după redeschidere')}
+  await press(page.getByRole('button',{name:'Resetează filtrele'}).filter({visible:true}).first());await waitCards(12);
+  assert.equal(await box.inputValue(),'');assert.equal(await page.locator('.suggestion-chips:visible [aria-pressed="true"]').count(),0);
  });
  await step('„Vezi profilul”: detalii publice, fără contact; la revenire filtrele și lista rămân',async()=>{
   await page.getByLabel('Rol dorit').selectOption('membru_echipa');await waitCards(1);
@@ -683,9 +700,9 @@ try{
   await page.getByLabel('Industrie').selectOption('IT & Tech');await waitD(1);assert.deepEqual(await dnames(),['Aplicație de rezervări'],'potrivire ȘI industrie');
   await page.getByLabel('Industrie').selectOption('Agricultură');await page.getByText('Niciun proiect publicat nu caută o competență sau un rol din profilul tău și, în același timp').waitFor();
   await page.getByLabel('Industrie').selectOption('');await waitD(2);
-  await page.getByLabel('Competență căutată').fill('  design ');await waitD(1);assert.deepEqual(await dnames(),['Agenție locală'],'potrivire ȘI competență căutată');
+  await page.getByRole('textbox',{name:'Competență căutată',exact:true}).fill('  design ');await waitD(1);assert.deepEqual(await dnames(),['Agenție locală'],'potrivire ȘI competență căutată');
   await page.getByLabel('Rol căutat').selectOption('cofondator');await page.getByText('Niciun proiect publicat nu caută').waitFor();
-  await page.getByLabel('Competență căutată').fill('');await waitD(1);assert.deepEqual(await dnames(),['Aplicație de rezervări'],'potrivire ȘI rol căutat');
+  await page.getByRole('textbox',{name:'Competență căutată',exact:true}).fill('');await waitD(1);assert.deepEqual(await dnames(),['Aplicație de rezervări'],'potrivire ȘI rol căutat');
   await page.getByText('Filtre (2 active)').waitFor();
   if(Number(process.env.E2E_WIDTH||390)<=600){
    await page.locator('.filters-toggle:visible').click();
@@ -702,6 +719,18 @@ try{
   await page.getByRole('button',{name:'Înapoi'}).click();await waitD(1);
   await page.getByRole('button',{name:'Resetează filtrele'}).first().click();await waitD(12);assert.equal(await match.isChecked(),false,'resetarea dezactivează potrivirea');
   await shot('15-potrivite');
+ });
+ await step('sugestii de competență căutată (Descoperă proiecte): atingere, scriere manuală, combinare cu potrivirea, închidere/redeschidere, resetare',async()=>{
+  const box=page.getByRole('textbox',{name:'Competență căutată',exact:true});
+  await press(chip('Competență căutată','Design'));await waitD(1);assert.deepEqual(await dnames(),['Agenție locală']);assert.equal(await box.inputValue(),'Design');
+  await press(chip('Competență căutată','Marketing'));await waitD(1);assert.equal(await box.inputValue(),'Marketing','altă sugestie o înlocuiește pe prima');
+  assert.equal(await chip('Competență căutată','Design').getAttribute('aria-pressed'),'false');
+  await page.getByLabel('Potrivite cu profilul meu').check();await waitD(1);assert.deepEqual(await dnames(),['Agenție locală'],'sugestie ȘI potrivire');
+  await box.fill('desig');await waitD(1);
+  if(MOBILE){await toggleFilters();await page.getByText('Filtre (2 active)').waitFor();await toggleFilters();assert.equal(await box.inputValue(),'desig');assert.equal(await page.getByLabel('Potrivite cu profilul meu').isChecked(),true)}
+  await press(page.getByRole('button',{name:'Resetează filtrele'}).filter({visible:true}).first());await waitD(12);
+  assert.equal(await box.inputValue(),'');assert.equal(await page.getByLabel('Potrivite cu profilul meu').isChecked(),false);
+  await shot('16-sugestii-competente');
  });
  await step('Potrivite cu profilul meu: profil fără competențe și roluri → explicație și link spre profil, fără listă goală',async()=>{
   const prof=db.profiles[users.A.id],saved={skills:prof.skills,desired_roles:prof.desired_roles};prof.skills=[];prof.desired_roles=[];

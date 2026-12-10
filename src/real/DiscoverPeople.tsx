@@ -4,8 +4,9 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {ArrowUpRight,RefreshCw} from 'lucide-react';
 import {Button,Heading,Section,Empty,Toggle} from '../ui';
 import {Avatar} from '../ProfilePhoto';
-import {DESIRED_ROLES,SKILL_SUGGESTIONS,hoursLabel,participationFromStored,participationToStored,roleName} from '../participation';
+import {DESIRED_ROLES,hoursLabel,participationFromStored,participationToStored,roleName} from '../participation';
 import {FilterPanel} from './FilterPanel';
+import {SkillFilterInput} from './SkillFilterInput';
 import {loadErrorInfo} from './validation.ts';
 import {roleLabel} from './roles.ts';
 import {emptyFilters,filtersActive,filtersProblem,type Cursor,type PeopleApi,type PeopleFilters,type PersonCard,type PublicPerson} from './people.ts';
@@ -77,7 +78,7 @@ export function PeopleView({switcher,filters,onFilters,onReset,filterError,activ
   <Section title="Descoperă oameni"/>
   <FilterPanel count={count} onReset={onReset}>
    <div className="filters-grid">
-    <label className="field"><span>Competență</span><input value={filters.skill} maxLength={40} list="people-skill-suggestions" placeholder="ex. Marketing" onChange={e=>set({skill:e.target.value})}/><datalist id="people-skill-suggestions">{SKILL_SUGGESTIONS.map(s=><option key={s} value={s}/>)}</datalist></label>
+    <SkillFilterInput label="Competență" value={filters.skill} onChange={v=>set({skill:v})}/>
     <label className="field"><span>Rol dorit</span><select value={filters.role} onChange={e=>set({role:e.target.value})}><option value="">Oricare</option>{DESIRED_ROLES.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
     <label className="field"><span>Minimum ore/săptămână</span><input inputMode="numeric" value={filters.minHours} placeholder="ex. 10" aria-describedby="hours-help" onChange={e=>set({minHours:e.target.value})}/></label>
    </div>

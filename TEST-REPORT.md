@@ -349,3 +349,13 @@ Trecute pentru „Descoperă proiecte”: vizitatorul nu poate apela funcția; p
 - Serverul din `test:e2e` imită API-ul; regulile reale sunt verificate local doar în `test:db`.
 - Verificările „doar citire” pe buildit-dev depind de datele existente. Dacă nu există proiecte publicate de alți utilizatori, cu competențe sau roluri căutate, unele verificări vor fi „omise”.
 - Telefonul a fost simulat la 390 px în Chromium; nu este o verificare pe un dispozitiv real.
+
+### Corecție · sugestii de competență pe telefon (10 decembrie 2026)
+
+**Cauza (raportată de utilizator pe telefon):** „Competență căutată” (Descoperă proiecte) și „Competență” (Descoperă oameni) foloseau sugestii prin elementul HTML `<datalist>`. Chrome pe laptop îl afișează ca listă derulantă; Safari pe iPhone nu afișează lista ca pe laptop. „Oraș” nu a avut niciodată sugestii în aplicație. Pe laptop pot apărea doar valorile completate automat de browser din istoricul lui, care nu provin din aplicație. „Oraș” rămâne neschimbat.
+
+**Corecția:** o componentă comună pentru ambele filtre: câmp de text liber (orice competență, inclusiv una proprie) și sugestiile ca butoane sub câmp, identice pe telefon și pe laptop. O atingere completează câmpul, a doua atingere pe aceeași sugestie o elimină, iar o altă sugestie o înlocuiește. Textul scris care corespunde unei sugestii (ignorând majusculele, diacriticele și spațiile) o marchează. Regulile de filtrare și de potrivire nu s-au schimbat.
+
+**Local:** `npm test` (71/71 teste unitare, 692 verificări de randare: fără `datalist`, aceeași componentă în ambele filtre, marcarea sugestiei); `npm run test:e2e` 40/40 pași la 390 px **cu atingere simulată** (Chromium, `hasTouch`/`isMobile`) și 40/40 la 1366 px. Scenarii: atingerea unei sugestii, a doua atingere, scrierea manuală (cu și fără sugestie echivalentă), combinarea cu „Potrivite cu profilul meu”, închiderea și redeschiderea panoului cu valorile păstrate, resetarea.
+
+**Neverificat:** comportamentul pe un iPhone real, care rămâne de confirmat manual pe Vercel Preview.

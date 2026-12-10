@@ -193,6 +193,8 @@ store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'investor'}));
 store.delete('buildit-real-mode');
 
 // ---------------------------------------------------------------------------
+{const h=html(React.createElement(PeopleView,{filters:{skill:'',role:'',minHours:'',includeUnknown:false},onFilters:noop,onReset:noop,filterError:null,active:false,status:'ready',error:null,people:[],hasMore:false,more:'idle',onMore:noop,onRetry:noop,onOpen:noop}));
+ lacks(h,'<datalist','oameni: fără datalist');has(h,'aria-label="Sugestii: Competență"','oameni: aceeași componentă');has(h,'>Coordonare de echipă<','oameni: sugestii');}
 // Descoperă proiecte (date simulate)
 await build({entryPoints:['src/real/DiscoverProjects.tsx'],bundle:true,platform:'node',format:'esm',packages:'external',loader:{'.css':'empty'},outfile:'tests/.render-discover-projects.mjs'});
 const DP=await import('./.render-discover-projects.mjs');
@@ -230,6 +232,13 @@ const prof={skills:['marketing',' GRADINARIT '],roles:['cofondator']};
 {const h=dv('creator',{profile:prof,filters:{...dflt('creator'),matchMe:true},atDefaults:false});has(h,'Niciun proiect publicat nu caută o competență sau un rol din profilul tău.','potrivire fără rezultate');has(h,'Dezactivează „Potrivite cu profilul meu”','potrivire fără rezultate');has(h,'Editează profilul','potrivire fără rezultate');has(h,'Filtre (1 activ)','număr filtre');has(h,'Resetează filtrele','resetare vizibilă');}
 {const h=dv('creator',{profile:prof,filters:{...dflt('creator'),matchMe:true,industry:'Retail',soughtRole:'cofondator'},atDefaults:false});has(h,'și, în același timp, nu corespunde celorlalte filtre alese','potrivire + alte filtre');has(h,'Filtre (3 active)','număr filtre');}
 {const h=dv('investor',{profile:prof,items:[card({looking_for:['investitie','colegi'],sought_skills:['Marketing'],sought_roles:['cofondator']})]});lacks(h,'Potrivite cu profilul meu','investitor: fără potrivire');lacks(h,'Competență căutată','investitor: fără filtru');lacks(h,'Rol căutat','investitor: fără filtru');lacks(h,'Comun cu profilul tău','investitor: fără insignă');has(h,'Competențe căutate:','investitor vede ce caută proiectul');}
+// Sugestii de competență: butoane (nu <datalist>, invizibil pe iPhone), câmp liber păstrat
+{const h=dv('creator',{profile:prof,filters:{...dflt('creator'),soughtSkill:' design '},atDefaults:false,items:[card()]});
+ lacks(h,'<datalist','fără datalist');has(h,'aria-label="Sugestii: Competență căutată"','grup de sugestii');
+ for(const t of ['>Marketing<','>Vânzări<','>Design<','>Programare<','>Finanțe<','>Coordonare de echipă<','Atinge o sugestie sau scrie altă competență'])has(h,t,'sugestii proiecte');
+ assert.ok(/aria-pressed="true" class="active">Design</.test(h),'sugestia echivalentă textului scris este marcată');checks++;
+ assert.ok(/value=" design "/.test(h),'textul scris rămâne neschimbat');checks++;}
+{const h=dv('creator',{profile:prof,filters:{...dflt('creator'),soughtSkill:'Juridic'},atDefaults:false,items:[card()]});assert.ok(!/aria-pressed="true" class="active">(Marketing|Design|Vânzări|Programare|Finanțe|Coordonare)/.test(h),'competență proprie: nicio sugestie marcată');checks++;}
 // Integrare: comutatorul din Match (Creator) și „Descoperă” (Investitor)
 store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'creator'}));
 {const h=view('match',['creator']);has(h,'aria-label="Ce descoperi"','comutator Oameni · Proiecte');has(h,'>Oameni<','comutator');has(h,'>Proiecte<','comutator');has(h,'Descoperă oameni','implicit: Oameni');}

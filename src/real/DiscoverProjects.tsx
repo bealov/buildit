@@ -7,7 +7,8 @@ import {Avatar} from '../ProfilePhoto';
 import {industries} from '../model';
 import {loadErrorInfo} from './validation.ts';
 import {FilterPanel} from './FilterPanel';
-import {DESIRED_ROLES,SKILL_SUGGESTIONS,roleName,type DesiredRole} from '../participation';
+import {SkillFilterInput} from './SkillFilterInput';
+import {DESIRED_ROLES,roleName,type DesiredRole} from '../participation';
 import {LOOKING_FOR,STAGES,activeFilterCount,commonWithProfile,defaultDiscoverFilters,discoverFiltersProblem,investmentLabel,locationLabel,lookingName,sameFilters,setCity,setMaxInvestment,stageName,toggleLooking,
  type DiscoverCursor,type DiscoverFilters,type DiscoverProjectsApi,type DiscoverRole,type ProjectCard} from './projects.ts';
 
@@ -101,7 +102,7 @@ export function ProjectsDiscoverView({role,filters,onFilters,onReset,filterError
    </div>
    {filters.city.trim()&&<Toggle label="Include și proiectele Remote / Online" checked={filters.includeRemote} onChange={()=>set({includeRemote:!filters.includeRemote})}/>}
    {!investor&&<div className="filters-grid">
-    <label className="field"><span>Competență căutată</span><input value={filters.soughtSkill} maxLength={40} list="project-skill-suggestions" placeholder="ex. Marketing" onChange={e=>set({soughtSkill:e.target.value})}/><datalist id="project-skill-suggestions">{SKILL_SUGGESTIONS.map(s=><option key={s} value={s}/>)}</datalist></label>
+    <SkillFilterInput label="Competență căutată" value={filters.soughtSkill} onChange={v=>set({soughtSkill:v})}/>
     <label className="field"><span>Rol căutat</span><select value={filters.soughtRole} onChange={e=>set({soughtRole:e.target.value as ''|DesiredRole})}><option value="">Oricare</option>{DESIRED_ROLES.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
    </div>}
    {investor&&invest&&<>
