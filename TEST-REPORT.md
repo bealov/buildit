@@ -300,3 +300,20 @@ Implementare pe PR #2 conform deciziilor aprobate (`docs/propunere-descopera-pro
 ### Decizie rămasă
 
 - Suma 0 EUR la proiectele care caută investiție: comportamentul existent se păstrează („Investiție căutată: 0 EUR”; 0 nu devine „Investiție de stabilit”); o eventuală validare la publicare rămâne de decis separat.
+
+### Descoperă proiecte · verificări manuale pe Vercel Preview (raportat de utilizator)
+
+- După publicarea unui proiect din contul „Beatrice L”, acesta apare în contul „Maria” → Match → Proiecte.
+- Pe telefon: căutarea după titlu funcționează; „Vezi proiectul” deschide pagina corectă; textul și butoanele încap pe ecran; revenirea prin „Înapoi” păstrează textul căutat.
+
+**Neverificate manual** (acoperite doar de testele locale sau simulate): restul filtrelor („ce caută”, industrie, stadiu, oraș / Remote), „Arată mai multe”, stările goale, comutatorul „Oameni · Proiecte”, fluxul Investitorului în „Descoperă” (preselecția „Investiție”, plafonul, „Investiție de stabilit”, golirea plafonului la debifare), excluderea proiectelor proprii în interfață. Afișarea pe telefon este confirmată doar pentru pașii de mai sus, nu pentru întreaga interfață mobilă.
+
+### Descoperă proiecte · automat pe buildit-dev (verificat în GitHub)
+
+„Permisiuni buildit-dev”, [rularea #7 (45056005873)](https://github.com/bealov/buildit/actions/runs/45056005873), **commit testat `168e391`**, 22 noiembrie 2026 — **128 trecute, 0 eșuate, 3 omise.** Funcția `discover_projects` răspunde pentru A, B și C, deci migrarea `20261123000000_discover_projects.sql` este aplicată (interogarea SQL de verificare nu a fost raportată separat).
+
+Trecute pentru „Descoperă proiecte”: vizitatorul nu poate apela funcția; pentru A, B și C funcția răspunde, nu include proiectele proprii, conține doar câmpuri publice, arată investiția doar la proiectele care caută investiție, respectă regula plafonului și „Investiție de stabilit” doar la cerere; pentru B și C: doar proiecte publicate, maximum 50 pe pagină și paginare fără dubluri; ciorna temporară a lui A nu apare în descoperire nici pentru A, nici pentru B.
+
+**Omise (3):**
+- „B: nu poate crea proiecte dacă nu are rolul Creator” — B are rolul Creator; restricția este verificată prin contul C (rularea #6).
+- „A: rezultatele sunt doar proiecte publicate” și „A: maximum 50 pe pagină și paginare fără dubluri” — la momentul rulării, lista lui A nu conținea proiecte ale altor utilizatori, deci nu existau rezultate de verificat. Aceleași verificări au trecut pentru B și C.
