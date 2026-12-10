@@ -14,13 +14,16 @@ export const isDesiredRole=(r:string):r is DesiredRole=>DESIRED_ROLES.some(([id]
 export const roleName=(r:string)=>DESIRED_ROLES.find(([id])=>id===r)?.[1]??r;
 export const normalizeSkill=(s:string)=>s.replace(/\s+/g,' ').trim();
 export const hasSkill=(list:string[],s:string)=>list.some(x=>x.toLocaleLowerCase('ro')===normalizeSkill(s).toLocaleLowerCase('ro'));
+/** Forma de comparare pentru potrivire: fără spații la capete, fără majuscule, fără diacritice (ă/â→a, î→i, ș/ş→s, ț/ţ→t). */
+export const foldSkill=(s:string)=>normalizeSkill(s).toLocaleLowerCase('ro').replace(/[ăâ]/g,'a').replace(/î/g,'i').replace(/[șş]/g,'s').replace(/[țţ]/g,'t');
+export const hasSkillFolded=(list:string[],s:string)=>list.some(x=>foldSkill(x)===foldSkill(s));
 
-export function skillProblem(list:string[],raw:string){
+export function skillProblem(list:string[],raw:string,max:number=PARTICIPATION_LIMITS.skills,has:(l:string[],s:string)=>boolean=hasSkill){
  const s=normalizeSkill(raw);
  if(!s)return 'Scrie competența înainte să o adaugi.';
  if(s.length>PARTICIPATION_LIMITS.skill)return `O competență poate avea cel mult ${PARTICIPATION_LIMITS.skill} de caractere.`;
- if(hasSkill(list,s))return 'Competența este deja în listă.';
- if(list.length>=PARTICIPATION_LIMITS.skills)return `Poți adăuga cel mult ${PARTICIPATION_LIMITS.skills} competențe.`;
+ if(has(list,s))return 'Competența este deja în listă.';
+ if(list.length>=max)return `Poți adăuga cel mult ${max} competențe.`;
  return null;
 }
 

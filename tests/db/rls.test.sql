@@ -448,7 +448,7 @@ update public.projects set published_at = case id
  where id::text like 'a0000000-%';
 
 select t.expect_true('discover_projects: rulează cu drepturile apelantului și doar citește', $$select not prosecdef and provolatile = 's' from pg_proc where proname = 'discover_projects'$$);
-select t.expect_true('discover_projects: anon nu o poate apela', $$select not has_function_privilege('anon', 'public.discover_projects(text, text[], text, text, text, boolean, numeric, boolean, timestamptz, uuid, integer)', 'execute')$$);
+select t.expect_true('discover_projects: anon nu o poate apela (o singură versiune a funcției)', $$select count(*) = 1 and bool_and(not has_function_privilege('anon', oid, 'execute')) from pg_proc where proname = 'discover_projects'$$);
 select t.expect_true('discover_projects: rezultatul nu conține câmpuri private', $$select pg_get_function_result(oid) !~* '(investment_amount|monthly_revenue|fixed_costs|variable_costs|initial_investment|unit_price|unit_cost|unknown_financials|plan_links|email|link)' from pg_proc where proname = 'discover_projects'$$);
 select t.expect_true('discover_projects: suma 0 rămâne 0 (nu devine necunoscută)', $$select investment_public = 0 from public.projects where id = 'a0000000-0000-4000-8000-000000000004'$$);
 
@@ -503,6 +503,88 @@ reset role;
 set role authenticated;
 select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', false);
 select t.expect_rows('A: Creator fără proiecte publicate poate explora (5 ale altora)', 'select 1 from public.discover_projects(p_limit => 50)', 5);
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- 11. Competențe și roluri căutate + „Potrivite cu profilul meu”
+-- ---------------------------------------------------------------------------
+-- Profiluri: B (Investitor) are acum competențe și rol dorit; I nu are nimic completat.
+update public.profiles set skills = array['MARKETING DIGITAL', 'Programare'], desired_roles = array['cofondator'] where id = :'B';
+update public.profiles set skills = '{}', desired_roles = '{}' where id = :'I';
+-- Proiecte existente din secțiunea 10: fără competențe sau roluri (valabile fără completări).
+select t.expect_rows('existente: proiectele vechi au liste goale', $$select 1 from public.projects where id::text like 'a0000000-%' and cardinality(sought_skills_public) = 0 and cardinality(sought_roles_public) = 0$$, 6);
+select t.expect_true('coloanele publice nu pot fi scrise de utilizatori', $$select not has_column_privilege('authenticated', 'public.projects', 'sought_skills_public', 'update') and not has_column_privilege('authenticated', 'public.projects', 'sought_roles_public', 'update') and not has_column_privilege('authenticated', 'public.projects', 'sought_skills_public', 'insert')$$);
+select t.expect_true('discover_projects: rezultatul nu conține valorile private', $$select pg_get_function_result(oid) !~* '(investment_amount|plan_links|monthly_revenue|unknown_financials)' from pg_proc where proname = 'discover_projects'$$);
+
+-- G (proprietar al proiectelor 3 și 4) completează competențe și roluri prin save_project.
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"77777777-7777-7777-7777-777777777777","role":"authenticated"}', false);
+select updated_at as g3 from public.projects where id = 'a0000000-0000-4000-8000-000000000003' \gset
+select t.expect_rows('G: salvează competențe și roluri pe un proiect care caută doar investiție (valori păstrate, nepublicate)', $$select 1 from public.save_project('a0000000-0000-4000-8000-000000000003', '$$ || :'g3' || $$', 'published', '{"title":"Atelier de mobilier","summary":"Mobilier din lemn reciclat.","industry":"Producție","stage":"lansat","city":"Iași","is_remote":true,"looking_for":["investitie"]}', '{"investment_amount":"70000","unknown_financials":["investment_amount"],"sought_skills":["Marketing digital","Design"],"sought_roles":["team_leader","cofondator"]}')$$, 1);
+select t.expect_rows('G: valorile sunt salvate privat (roluri în ordine fixă)', $$select 1 from public.project_private where project_id = 'a0000000-0000-4000-8000-000000000003' and sought_skills = array['Marketing digital', 'Design'] and sought_roles = array['cofondator', 'team_leader']$$, 1);
+select t.expect_rows('G: fără Colegi/Parteneri, copiile publice sunt goale', $$select 1 from public.projects where id = 'a0000000-0000-4000-8000-000000000003' and cardinality(sought_skills_public) = 0 and cardinality(sought_roles_public) = 0$$, 1);
+select updated_at as g3 from public.projects where id = 'a0000000-0000-4000-8000-000000000003' \gset
+select t.expect_rows('G: bifează Colegi → valorile reapar public, fără să fie retrimise', $$select 1 from public.save_project('a0000000-0000-4000-8000-000000000003', '$$ || :'g3' || $$', 'published', '{"title":"Atelier de mobilier","summary":"Mobilier din lemn reciclat.","industry":"Producție","stage":"lansat","city":"Iași","is_remote":true,"looking_for":["investitie","colegi"]}', '{"investment_amount":"70000","unknown_financials":["investment_amount"]}')$$, 1);
+select t.expect_rows('G: copiile publice = valorile proprietarului', $$select 1 from public.projects where id = 'a0000000-0000-4000-8000-000000000003' and sought_skills_public = array['Marketing digital', 'Design'] and sought_roles_public = array['cofondator', 'team_leader']$$, 1);
+select updated_at as g3 from public.projects where id = 'a0000000-0000-4000-8000-000000000003' \gset
+select t.expect_error('G: competență cu spații la capete respinsă', $$select * from public.save_project('a0000000-0000-4000-8000-000000000003', '$$ || :'g3' || $$', 'published', '{"title":"Atelier de mobilier","summary":"S","industry":"Producție","stage":"lansat","is_remote":true,"looking_for":["colegi"]}', '{"sought_skills":[" Design"]}')$$, array['23514']);
+select t.expect_error('G: dubluri (majuscule/diacritice) respinse', $$select * from public.save_project('a0000000-0000-4000-8000-000000000003', '$$ || :'g3' || $$', 'published', '{"title":"Atelier de mobilier","summary":"S","industry":"Producție","stage":"lansat","is_remote":true,"looking_for":["colegi"]}', '{"sought_skills":["Vânzări","vanzari"]}')$$, array['23514']);
+select t.expect_error('G: mai mult de 10 competențe respinse', $$select * from public.save_project('a0000000-0000-4000-8000-000000000003', '$$ || :'g3' || $$', 'published', '{"title":"Atelier de mobilier","summary":"S","industry":"Producție","stage":"lansat","is_remote":true,"looking_for":["colegi"]}', '{"sought_skills":["a1","a2","a3","a4","a5","a6","a7","a8","a9","a10","a11"]}')$$, array['23514']);
+select t.expect_error('G: rol nepermis respins', $$select * from public.save_project('a0000000-0000-4000-8000-000000000003', '$$ || :'g3' || $$', 'published', '{"title":"Atelier de mobilier","summary":"S","industry":"Producție","stage":"lansat","is_remote":true,"looking_for":["colegi"]}', '{"sought_roles":["admin"]}')$$, array['23514']);
+select t.expect_error('G: NU poate scrie direct copiile publice', $$update public.projects set sought_skills_public = array['x'] where id = 'a0000000-0000-4000-8000-000000000003'$$, array['42501']);
+select t.expect_rows('G: salvările respinse nu au modificat valorile', $$select 1 from public.project_private where project_id = 'a0000000-0000-4000-8000-000000000003' and sought_skills = array['Marketing digital', 'Design']$$, 1);
+-- Proiectul 4 (G): caută doar Parteneri, cu rolul „membru_echipa” și competența „Grădinărit”.
+select updated_at as g4 from public.projects where id = 'a0000000-0000-4000-8000-000000000004' \gset
+select t.expect_rows('G: proiectul 4 caută Parteneri, cu competență și rol', $$select 1 from public.save_project('a0000000-0000-4000-8000-000000000004', '$$ || :'g4' || $$', 'published', '{"title":"Grădină urbană","summary":"Legume pe acoperișuri.","industry":"Agricultură","stage":"idee","city":"Brașov","looking_for":["parteneri"]}', '{"sought_skills":["Grădinărit"],"sought_roles":["membru_echipa"]}')$$, 1);
+reset role;
+
+-- F (alt Creator) nu vede valorile private ale lui G
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"66666666-6666-6666-6666-666666666666","role":"authenticated"}', false);
+select t.expect_rows('F: NU citește valorile private ale lui G', $$select 1 from public.project_private where project_id = 'a0000000-0000-4000-8000-000000000003'$$, 0);
+select t.expect_rows('F: vede copiile publice ale proiectului publicat', $$select 1 from public.projects where id = 'a0000000-0000-4000-8000-000000000003' and 'Design' = any (sought_skills_public)$$, 1);
+reset role;
+
+-- B caută: profil cu „MARKETING DIGITAL”, „Programare”, rol „cofondator”
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', false);
+select t.expect_rows('potrivire dezactivată implicit: toate proiectele publicate', 'select 1 from public.discover_projects(p_limit => 50)', 5);
+select t.expect_rows('potrivire: o competență comună (majuscule ignorate) sau un rol comun → doar proiectul 3', $$select 1 from public.discover_projects(p_match_me => true, p_limit => 50) where id = 'a0000000-0000-4000-8000-000000000003'$$, 1);
+select t.expect_rows('potrivire: nimic în plus (proiectul 4 nu are nimic comun)', $$select 1 from public.discover_projects(p_match_me => true, p_limit => 50)$$, 1);
+select t.expect_rows('filtru „Competență căutată” (parțial, fără diacritice, cu spații la capete): „  GRADIN ” → proiectul 4', $$select 1 from public.discover_projects(p_sought_skill => '  GRADIN ') where id = 'a0000000-0000-4000-8000-000000000004'$$, 1);
+select t.expect_rows('filtru „Rol căutat”: membru_echipa → proiectul 4', $$select 1 from public.discover_projects(p_sought_role => 'membru_echipa')$$, 1);
+select t.expect_rows('combinație: potrivire ȘI rol căutat „membru_echipa” → niciun rezultat', $$select 1 from public.discover_projects(p_match_me => true, p_sought_role => 'membru_echipa')$$, 0);
+select t.expect_rows('combinație: potrivire ȘI industrie Producție → proiectul 3', $$select 1 from public.discover_projects(p_match_me => true, p_industry => 'Producție')$$, 1);
+select t.expect_rows('combinație: potrivire ȘI industrie Retail → niciun rezultat', $$select 1 from public.discover_projects(p_match_me => true, p_industry => 'Retail')$$, 0);
+select t.expect_rows('combinație: potrivire ȘI text „atelier” → proiectul 3', $$select 1 from public.discover_projects(p_match_me => true, p_search => 'atelier')$$, 1);
+select t.expect_rows('rezultatul conține copiile publice', $$select 1 from public.discover_projects(p_match_me => true) where sought_skills = array['Marketing digital', 'Design'] and sought_roles = array['cofondator', 'team_leader']$$, 1);
+reset role;
+
+-- Diacritice: profilul lui H (Investitor) are „gradinarit”, proiectul 4 cere „Grădinărit”
+update public.profiles set skills = array['gradinarit'], desired_roles = '{}' where id = :'H';
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"88888888-8888-8888-8888-888888888888","role":"authenticated"}', false);
+select t.expect_rows('potrivire fără diacritice: „gradinarit” = „Grădinărit” → proiectul 4', $$select 1 from public.discover_projects(p_match_me => true) where id = 'a0000000-0000-4000-8000-000000000004'$$, 1);
+reset role;
+
+-- G debifează Colegi pe proiectul 3: valorile rămân privat, dispar public și din potrivire/căutare
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"77777777-7777-7777-7777-777777777777","role":"authenticated"}', false);
+select updated_at as g3 from public.projects where id = 'a0000000-0000-4000-8000-000000000003' \gset
+select t.expect_rows('G: debifează Colegi și Parteneri', $$select 1 from public.save_project('a0000000-0000-4000-8000-000000000003', '$$ || :'g3' || $$', 'published', '{"title":"Atelier de mobilier","summary":"Mobilier din lemn reciclat.","industry":"Producție","stage":"lansat","city":"Iași","is_remote":true,"looking_for":["investitie"]}', '{"investment_amount":"70000","unknown_financials":["investment_amount"],"sought_skills":["Marketing digital","Design"],"sought_roles":["cofondator","team_leader"]}')$$, 1);
+select t.expect_rows('G: valorile rămân pentru proprietar', $$select 1 from public.project_private where project_id = 'a0000000-0000-4000-8000-000000000003' and cardinality(sought_skills) = 2$$, 1);
+reset role;
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', false);
+select t.expect_rows('după debifare: nu mai apar public', $$select 1 from public.projects where id = 'a0000000-0000-4000-8000-000000000003' and cardinality(sought_skills_public) = 0$$, 1);
+select t.expect_rows('după debifare: nu mai participă la potrivire', 'select 1 from public.discover_projects(p_match_me => true)', 0);
+select t.expect_rows('după debifare: nu mai participă la căutarea după competență', $$select 1 from public.discover_projects(p_sought_skill => 'design')$$, 0);
+reset role;
+
+-- I: profil fără competențe și roluri → potrivirea nu întoarce nimic (interfața explică și trimite la profil)
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"99999999-9999-9999-9999-999999999999","role":"authenticated"}', false);
+select t.expect_rows('I (profil necompletat): potrivirea nu întoarce rezultate', 'select 1 from public.discover_projects(p_match_me => true)', 0);
 reset role;
 
 -- ---------------------------------------------------------------------------

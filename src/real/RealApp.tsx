@@ -196,11 +196,20 @@ export function AccountView({user,deps,route,nav,openDemo,recovery,endRecovery,b
  const matchSeen=React.useRef(false),projectsSeen=React.useRef(false),exploreSeen=React.useRef(false);
  if(route==='match'&&creatorMode){if(matchView==='people')matchSeen.current=true;else projectsSeen.current=true}
  if(route==='explore'&&investorMode)exploreSeen.current=true;
+ // Meniul activ pe pagina unui proiect: proiectul propriu → „Proiecte”; al altcuiva → „Match” (Creator) sau „Descoperă” (Investitor).
+ const [projectOwn,setProjectOwn]=useState<Record<string,boolean>>({});
+ const markOwn=(id:string,own:boolean)=>setProjectOwn(m=>m[id]===own?m:{...m,[id]:own});
+ const openOther=(id:string)=>{markOwn(id,false);nav('project/'+id)};
+ const viewedProject=route.startsWith('project/')?route.slice('project/'.length):null;
+ const viewedOwn=viewedProject?projectOwn[viewedProject]:undefined;
+ const isActive=(r:string)=>route===r||(r==='match'&&route.startsWith('people/'))||(r==='projects'&&(/^project(-new|-edit\/)/.test(route)||viewedOwn===true))
+  ||(viewedOwn===false&&((r==='match'&&mode!=='investor')||(r==='explore'&&mode==='investor')));
+ const matchProfile={skills:profile?.skills??[],roles:profile?.desired_roles??[]};
  const switcher=<div className="segmented match-tabs" role="tablist" aria-label="Ce descoperi">{([['people','Oameni'],['projects','Proiecte']] as const).map(([id,label])=><button key={id} role="tab" aria-selected={matchView===id} className={matchView===id?'active':''} onClick={()=>setMatchView(id)}>{label}</button>)}</div>;
 
  const header=<><button className="demo-pill" onClick={()=>setModal('account')}><i/> Cont real{profile?' · '+first:''}</button>{profile&&<button className="avatar" aria-label="Profil" onClick={()=>nav('profile')}><Avatar profile={person}/></button>}</>;
  const navItems=[['home',t.home,Home],[mode==='investor'?'explore':'projects',mode==='investor'?'Descoperă':t.projects,mode==='investor'?Compass:Layers],['match',t.match,Heart],['market',t.market,ShoppingBag],['ranking','Clasament',Trophy],['profile',t.profile,User]] as const;
- const bottom=profile&&!recovery?<nav className="bottom-nav">{navItems.map(([r,label,Icon])=><button key={r} className={route===r||(r==='match'&&route.startsWith('people/'))||(r==='projects'&&/^project(-new|-edit\/|\/)/.test(route))||(r==='explore'&&route.startsWith('project/'))?'active':''} onClick={()=>nav(r)}><Icon size={21}/><span>{label}</span></button>)}</nav>:undefined;
+ const bottom=profile&&!recovery?<nav className="bottom-nav">{navItems.map(([r,label,Icon])=><button key={r} className={isActive(r)?'active':''} onClick={()=>nav(r)}><Icon size={21}/><span>{label}</span></button>)}</nav>:undefined;
 
  let body:ReactNode;
  if(recovery)body=<NewPassword auth={deps.auth} done={()=>{endRecovery();notify('Parola a fost schimbată.');nav('home')}}/>;
@@ -221,7 +230,7 @@ export function AccountView({user,deps,route,nav,openDemo,recovery,endRecovery,b
  else if(route==='projects'&&creatorMode)body=<MyProjects key={user.id} api={deps.projects} userId={user.id} nav={nav}/>;
  else if(route==='project-new'&&creatorMode)body=<ProjectEditor key="project-new" api={deps.projects} userId={user.id} id={null} nav={nav} notify={notify}/>;
  else if(route.startsWith('project-edit/')&&creatorMode)body=<ProjectEditor key={route} api={deps.projects} userId={user.id} id={route.slice('project-edit/'.length)} nav={nav} notify={notify}/>;
- else if(route.startsWith('project/'))body=<ProjectPage key={route} api={deps.projects} userId={user.id} id={route.slice('project/'.length)} nav={nav} notify={notify}/>;
+ else if(route.startsWith('project/'))body=<ProjectPage key={route} api={deps.projects} userId={user.id} id={route.slice('project/'.length)} nav={nav} notify={notify} onOwner={own=>markOwn(route.slice('project/'.length),own)}/>;
  else if(route.startsWith('people/'))body=<PersonProfile key={route} api={deps.people} id={route.slice('people/'.length)} back={()=>nav('match')}/>;
  else body=<Unavailable route={route} openDemo={openDemo}/>;
 
@@ -229,8 +238,8 @@ export function AccountView({user,deps,route,nav,openDemo,recovery,endRecovery,b
   {!['home','profile','projects','explore','match','market','ranking'].includes(route)&&!recovery&&<button className="back" onClick={()=>history.length>1?history.back():nav('home')}><ChevronLeft size={16}/> Înapoi</button>}
   <Notice banner={banner}/>
   {creatorMode&&profile&&status==='ready'&&!recovery&&matchSeen.current&&<div hidden={route!=='match'||matchView!=='people'}><DiscoverPeople api={deps.people} selfId={user.id} open={id=>nav('people/'+id)} visible={route==='match'&&matchView==='people'} switcher={switcher}/></div>}
-  {creatorMode&&profile&&status==='ready'&&!recovery&&projectsSeen.current&&<div hidden={route!=='match'||matchView!=='projects'}><DiscoverProjects api={deps.discoverProjects} selfId={user.id} role="creator" open={id=>nav('project/'+id)} nav={nav} visible={route==='match'&&matchView==='projects'} switcher={switcher}/></div>}
-  {investorMode&&profile&&status==='ready'&&!recovery&&exploreSeen.current&&<div hidden={route!=='explore'}><DiscoverProjects api={deps.discoverProjects} selfId={user.id} role="investor" open={id=>nav('project/'+id)} nav={nav} visible={route==='explore'}/></div>}
+  {creatorMode&&profile&&status==='ready'&&!recovery&&projectsSeen.current&&<div hidden={route!=='match'||matchView!=='projects'}><DiscoverProjects api={deps.discoverProjects} selfId={user.id} role="creator" open={openOther} nav={nav} visible={route==='match'&&matchView==='projects'} switcher={switcher} profile={matchProfile}/></div>}
+  {investorMode&&profile&&status==='ready'&&!recovery&&exploreSeen.current&&<div hidden={route!=='explore'}><DiscoverProjects api={deps.discoverProjects} selfId={user.id} role="investor" open={openOther} nav={nav} visible={route==='explore'}/></div>}
   {body}
   {toast&&<div className="toast" role="status"><Check size={18}/>{toast}</div>}
   {modal==='account'&&<Modal title="Contul tău" onClose={()=>setModal(null)}><p><strong>{profile?.display_name??'Profil necompletat'}</strong><br/><small>{user.email}</small></p>{both&&mode&&<><p className="caption">Mod de utilizare</p><ModeSwitch mode={mode} setMode={setMode}/></>}<p className="caption">Conturile demo sunt fictive și separate. Schimbarea contului demo nu afectează contul tău real.</p><Button secondary onClick={()=>{setModal(null);openDemo('home')}}>Deschide modul demo</Button><Button onClick={()=>{setModal(null);signOut()}}>Ieși din cont</Button></Modal>}

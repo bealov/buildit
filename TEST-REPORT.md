@@ -317,3 +317,35 @@ Trecute pentru „Descoperă proiecte”: vizitatorul nu poate apela funcția; p
 **Omise (3):**
 - „B: nu poate crea proiecte dacă nu are rolul Creator” — B are rolul Creator; restricția este verificată prin contul C (rularea #6).
 - „A: rezultatele sunt doar proiecte publicate” și „A: maximum 50 pe pagină și paginare fără dubluri” — la momentul rulării, lista lui A nu conținea proiecte ale altor utilizatori, deci nu existau rezultate de verificat. Aceleași verificări au trecut pentru B și C.
+
+## Competențe și roluri căutate + „Potrivite cu profilul meu” · 10 decembrie 2026
+
+### Executate și trecute — LOCAL (fără buildit-dev)
+
+| Comandă | Rezultat |
+|---|---|
+| `npm run lint` | 0 erori |
+| `npm run build` | TypeScript strict și Vite reușite |
+| `npm test` | 71/71 teste unitare, 63 verificări de randare demo, 677 verificări de randare pentru conturile reale |
+| `npm run test:db` | 251/251 verificări, în ambele moduri (expunere automată dezactivată, ca pe buildit-dev, și activată); migrările aplicate de două ori |
+| `npm run test:e2e` | 38/38 pași la 390 px (telefon) și 38/38 la 1366 px (laptop), Chromium, server Supabase **simulat** |
+
+**Baza de date (`test:db`, Postgres local care imită Supabase):** proiectele existente rămân cu liste goale; valorile se salvează privat și au copii publice doar cu „Colegi”/„Parteneri”; la rebifare reapar fără retrimitere; respinse: competență cu spații la capete, dubluri care diferă doar prin majuscule/diacritice, peste 10 competențe, rol necunoscut, scrierea directă a copiilor publice; salvările respinse nu modifică nimic; alt utilizator nu citește valorile private, dar vede copiile publice; „Potrivite cu profilul meu” — dezactivat: toate proiectele; activat: doar competență SAU rol comun; „gradinarit” = „Grădinărit”; combinațiile cu rol, industrie și text se aplică împreună (ȘI); după debifarea „Colegi”/„Parteneri”, proiectul nu mai apare la potrivire și nici la căutarea după competență; profilul fără competențe și roluri nu întoarce rezultate; vizitatorul nu poate apela `discover_projects`, iar rezultatul nu conține câmpuri private.
+
+**Unitare și randare:** normalizarea (majuscule, diacritice, spații; fără sinonime); limitele 10/40 la proiect și 15 la profil; valorile se trimit și când sunt ascunse; ordinea fixă a rolurilor; insigna folosește aceeași regulă ca baza de date; filtrele noi se trimit doar pentru Creator; numărul filtrelor active; formularul (secțiune vizibilă doar cu Colegi/Parteneri, recomandare, nota despre valorile păstrate, previzualizare); pagina proiectului („Echipa caută” pentru ceilalți, nota pentru proprietar); explicația și linkul spre profil când profilul nu are competențe și roluri; fără formulări de tip „compatibil” sau „scor”.
+
+**Browser (`test:e2e`, server simulat):** completarea la pasul 6 (sugestie, competență proprie, dublură respinsă, rol), publicarea și „Echipa caută” la alt cont; debifarea → valori păstrate privat, ascunse pentru alt cont; rebifarea → reapar; „Potrivite cu profilul meu” dezactivat implicit, insigna pentru competență comună și pentru rol comun, combinații cu industrie, „Competență căutată” și „Rol căutat”, mesajul fără rezultate; pe telefon: panoul restrâns cu „Filtre (2 active)”, „Resetează filtrele” vizibil, selecțiile păstrate la redeschidere; profil fără competențe și roluri → explicație și „Completează profilul” → „Profil și preferințe”; meniul: proiect propriu → „Proiecte”, proiectul altcuiva → „Match”.
+
+### Pregătite, încă nerulate pe buildit-dev
+
+- Aplicarea migrării `20261210000000_project_sought_skills.sql` și interogarea de verificare (pașii din `docs/etapa-5-competente-roluri.md`).
+- Scriptul automat (eticheta `verifica-buildit-dev`), cu verificări noi:
+  - pe ciorna temporară a lui A: valori private ascunse public fără Colegi/Parteneri; copii publice cu Colegi, fără retrimitere; valori nepermise respinse fără modificări; scrierea directă a copiilor publice refuzată; B și C nu citesc valorile private;
+  - doar citire, pentru A, B și C: copiile publice apar doar la proiectele care caută colegi sau parteneri; `p_match_me` întoarce doar proiecte cu ceva comun (sau nimic pentru un profil necompletat); „Rol căutat” și combinarea cu potrivirea.
+- Verificările manuale pe Vercel Preview (nicio verificare manuală nu este raportată încă pentru această etapă).
+
+### Limite
+
+- Serverul din `test:e2e` imită API-ul; regulile reale sunt verificate local doar în `test:db`.
+- Verificările „doar citire” pe buildit-dev depind de datele existente. Dacă nu există proiecte publicate de alți utilizatori, cu competențe sau roluri căutate, unele verificări vor fi „omise”.
+- Telefonul a fost simulat la 390 px în Chromium; nu este o verificare pe un dispozitiv real.

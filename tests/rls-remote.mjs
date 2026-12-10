@@ -258,6 +258,32 @@ async function run(){
   if(v.error)fail('cod '+codeOf(v.error));
   if(Number(v.data.monthly_revenue)!==0||v.data.fixed_costs!==null||!v.data.unknown_financials.includes('fixed_costs')||v.data.variable_costs!==null||v.data.plan_links.length!==1)fail('valorile diferă');
  });
+ await P('A salvează competențe și roluri căutate cu „Investiție” bifat: păstrate privat, ascunse public',async()=>{
+  const r=await A.c.rpc('save_project',{p_id:pid,p_expected_updated_at:pts,p_status:'draft',p_public:{title:'Test automat — se șterge',looking_for:['investitie']},p_private:{monthly_revenue:'0',unknown_financials:['fixed_costs'],plan_links:['https://exemplu.invalid/plan'],sought_skills:['Test automat','Marketing'],sought_roles:['team_leader','cofondator']}});
+  if(r.error)fail(codeOf(r.error)==='42703'||codeOf(r.error)==='PGRST204'?'coloanele lipsesc: aplică migrarea 20261210000000_project_sought_skills.sql':'cod '+codeOf(r.error));pts=r.data[0].updated_at;
+  const v=await A.c.from('project_private').select('sought_skills,sought_roles').eq('project_id',pid).single();if(v.error)fail('cod '+codeOf(v.error));
+  if(JSON.stringify(v.data.sought_skills)!=='["Test automat","Marketing"]'||JSON.stringify(v.data.sought_roles)!=='["cofondator","team_leader"]')fail('valorile private diferă');
+  const pub=await A.c.from('projects').select('sought_skills_public,sought_roles_public').eq('id',pid).single();if(pub.error)fail('cod '+codeOf(pub.error));
+  if(pub.data.sought_skills_public.length||pub.data.sought_roles_public.length)fail('valorile apar public fără „Colegi”/„Parteneri”');
+ });
+ await P('cu „Colegi” bifat, copiile publice reapar fără retrimiterea valorilor; o versiune veche a aplicației nu le șterge',async()=>{
+  const r=await A.c.rpc('save_project',{p_id:pid,p_expected_updated_at:pts,p_status:'draft',p_public:{title:'Test automat — se șterge',looking_for:['colegi']},p_private:{monthly_revenue:'0',unknown_financials:['fixed_costs'],plan_links:['https://exemplu.invalid/plan']}});
+  if(r.error)fail('cod '+codeOf(r.error));pts=r.data[0].updated_at;
+  const pub=await A.c.from('projects').select('sought_skills_public,sought_roles_public').eq('id',pid).single();if(pub.error)fail('cod '+codeOf(pub.error));
+  if(JSON.stringify(pub.data.sought_skills_public)!=='["Test automat","Marketing"]'||JSON.stringify(pub.data.sought_roles_public)!=='["cofondator","team_leader"]')fail('copiile publice diferă');
+ });
+ await P('competențe sau roluri căutate nepermise sunt respinse (peste 10, spații la capete, dubluri, rol necunoscut)',async()=>{
+  for(const priv of [{sought_skills:Array.from({length:11},(_,i)=>'S'+i)},{sought_skills:[' Marketing']},{sought_skills:['Grădinărit','GRADINARIT']},{sought_roles:['admin']}]){
+   const r=await A.c.rpc('save_project',{p_id:pid,p_expected_updated_at:pts,p_status:'draft',p_public:{title:'Test automat — se șterge',looking_for:['colegi']},p_private:priv});if(!r.error)fail('o valoare nepermisă a fost acceptată: '+JSON.stringify(priv))}
+  const s=await A.c.from('projects').select('updated_at').eq('id',pid).single();if(s.data?.updated_at!==pts)fail('salvarea respinsă a modificat proiectul');
+ });
+ await P('A NU poate scrie direct copiile publice ale competențelor și rolurilor căutate',async()=>{
+  if(!(await A.c.from('projects').update({sought_skills_public:['Fals']}).eq('id',pid)).error)fail('competențe: operațiunea a fost PERMISĂ');
+  if(!(await A.c.from('projects').update({sought_roles_public:['cofondator']}).eq('id',pid)).error)fail('roluri: operațiunea a fost PERMISĂ');
+ });
+ await P('B și C NU văd competențele și rolurile căutate private ale lui A',async()=>{
+  for(const u of [B,...(C?[C]:[])]){const r=await u.c.from('project_private').select('sought_skills,sought_roles').eq('project_id',pid);if(!r.error&&r.data.length)fail(`vizibile pentru ${u.label}`)}
+ });
  await P('B NU vede ciorna lui A',async()=>{const r=await B.c.from('projects').select('id').eq('id',pid);if(r.error)return;if(r.data.length)fail('ciorna este vizibilă')});
  await P('B NU vede datele private (finanțe, linkuri)',async()=>{const r=await B.c.from('project_private').select('project_id').eq('project_id',pid);if(r.error)return;if(r.data.length)fail('datele private sunt vizibile')});
  await P('C (Investitor) NU vede ciorna și datele private ale lui A',async()=>{
@@ -289,7 +315,8 @@ async function run(){
   const left=await A.c.from('project_private').select('project_id').eq('project_id',pid);if(left.data?.length)fail('datele private au rămas')});
 
  // 2e. Descoperă proiecte — DOAR CITIRE, pe proiectele existente.
- const DP_KEYS=['id','title','summary','industry','stage','city','is_remote','looking_for','investment_public','published_at','owner_id','owner_name','owner_avatar_path'];
+ const DP_KEYS=['id','title','summary','industry','stage','city','is_remote','looking_for','investment_public','sought_skills','sought_roles','published_at','owner_id','owner_name','owner_avatar_path'];
+ const foldS=v=>String(v).trim().toLocaleLowerCase('ro').replace(/[ăâ]/g,'a').replace(/î/g,'i').replace(/[șş]/g,'s').replace(/[țţ]/g,'t');
  await check('vizitator: nu poate apela discover_projects',async()=>{if(!(await anon.rpc('discover_projects',{})).error)fail('operațiunea a fost PERMISĂ')});
  for(const u of [A,B,...(C?[C]:[])]){
   let rows=null;
@@ -302,6 +329,28 @@ async function run(){
    if(st.data.length!==rows.length||st.data.some(x=>x.status!=='published'))fail('apare un proiect nepublicat');
   });
   await check(`${u.label}: investiția apare doar la proiectele care caută investiție`,async()=>{if(!rows)fail('lista nu a fost încărcată');if(rows.some(x=>x.investment_public!=null&&!x.looking_for.includes('investitie')))fail('sumă publică la un proiect care nu caută investiție')});
+  await check(`${u.label}: competențele și rolurile căutate apar doar la proiectele care caută colegi sau parteneri (migrarea 20261210000000)`,async()=>{
+   if(!rows)fail('lista nu a fost încărcată');
+   if(rows.some(x=>!Array.isArray(x.sought_skills)||!Array.isArray(x.sought_roles)))fail('câmpurile lipsesc: aplică migrarea 20261210000000_project_sought_skills.sql');
+   if(rows.some(x=>(x.sought_skills.length||x.sought_roles.length)&&!x.looking_for.some(l=>l==='colegi'||l==='parteneri')))fail('valori publice la un proiect care nu caută colegi sau parteneri');
+  });
+  await check(`${u.label}: „Potrivite cu profilul meu” — fiecare rezultat are o competență sau un rol comun cu profilul`,async()=>{
+   const pr=await u.c.from('profiles').select('skills,desired_roles').eq('id',u.id).single();if(pr.error)fail('cod '+codeOf(pr.error));
+   const r=await u.c.rpc('discover_projects',{p_limit:50,p_match_me:true});if(r.error)fail(codeOf(r.error)==='PGRST202'?'funcția nouă lipsește: aplică migrarea 20261210000000_project_sought_skills.sql':'cod '+codeOf(r.error));
+   const ms=(pr.data.skills??[]).map(foldS),mr=pr.data.desired_roles??[];
+   if(!ms.length&&!mr.length){if(r.data.length)fail('profil fără competențe și roluri, dar cu rezultate');return 'omis'}
+   if(r.data.some(x=>!x.sought_skills.some(s=>ms.includes(foldS(s)))&&!x.sought_roles.some(o=>mr.includes(o))))fail('rezultat fără nimic în comun');
+   const off=await u.c.rpc('discover_projects',{p_limit:50,p_match_me:false});if(off.error)fail('cod '+codeOf(off.error));
+   if(!r.data.every(x=>off.data.some(y=>y.id===x.id))&&off.data.length<50)fail('potrivirea a adus proiecte care lipsesc fără filtru');
+   if(!r.data.length)return 'omis';
+  });
+  await check(`${u.label}: filtrul „Rol căutat” și combinarea cu „Potrivite cu profilul meu”`,async()=>{
+   const r=await u.c.rpc('discover_projects',{p_limit:50,p_sought_role:'cofondator'});if(r.error)fail('cod '+codeOf(r.error));
+   if(r.data.some(x=>!x.sought_roles.includes('cofondator')))fail('rezultat fără rolul căutat');
+   const both=await u.c.rpc('discover_projects',{p_limit:50,p_sought_role:'cofondator',p_match_me:true});if(both.error)fail('cod '+codeOf(both.error));
+   if(!both.data.every(x=>r.data.some(y=>y.id===x.id)))fail('combinarea nu respectă ambele filtre');
+   if(!r.data.length)return 'omis';
+  });
   await check(`${u.label}: maximum 50 pe pagină și paginare fără dubluri`,async()=>{
    const big=await u.c.rpc('discover_projects',{p_limit:1000});if(big.error)fail('cod '+codeOf(big.error));if(big.data.length>50)fail('peste 50');
    const a=await u.c.rpc('discover_projects',{p_limit:1});if(a.error)fail('cod '+codeOf(a.error));if(!a.data.length)return 'omis';

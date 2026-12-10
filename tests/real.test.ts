@@ -489,7 +489,7 @@ test('discover projects: role defaults; unticking „Investiție” clears the c
 
 test('discover projects: arguments — cap only for investors with „Investiție”; unknown only with a cap; 0 stays 0',()=>{
  const inv=defaultDiscoverFilters('investor');
- assert.deepEqual(discoverArgs('investor',inv,null,13),{p_search:null,p_looking_for:['investitie'],p_industry:null,p_stage:null,p_city:null,p_include_remote:true,p_max_investment:null,p_include_unknown_investment:false,p_after_published_at:null,p_after_id:null,p_limit:13});
+ assert.deepEqual(discoverArgs('investor',inv,null,13),{p_search:null,p_looking_for:['investitie'],p_industry:null,p_stage:null,p_city:null,p_include_remote:true,p_max_investment:null,p_include_unknown_investment:false,p_sought_skill:null,p_sought_role:null,p_match_me:false,p_after_published_at:null,p_after_id:null,p_limit:13});
  assert.equal(discoverArgs('investor',{...inv,maxInvestment:'50000,5',includeUnknown:true},null,13).p_max_investment,'50000.5');
  assert.equal(discoverArgs('investor',{...inv,maxInvestment:'50000',includeUnknown:true},null,13).p_include_unknown_investment,true);
  assert.equal(discoverArgs('investor',{...inv,maxInvestment:'',includeUnknown:true},null,13).p_include_unknown_investment,false,'fără plafon, opțiunea nu se trimite');
@@ -516,4 +516,70 @@ test('discover projects api: own projects dropped, public fields only, one signi
  assert.equal(r.projects.length,DISCOVER_PAGE);assert.ok(r.next);
  assert.ok(r.projects.every(p=>!('plan_links' in p)&&!('investment_amount' in p)),'câmpurile neașteptate nu ajung în card');
  assert.equal(calls.filter(c=>c.name==='sign').length,1);assert.equal(r.projects[0].ownerAvatarUrl,'u/o1/avatar.jpg');
+});
+
+// ---------------------------------------------------------------------------
+// Competențe și roluri căutate + „Potrivite cu profilul meu”
+import {activeFilterCount,commonWithProfile,dedupeSkills,seeksPeople,SOUGHT_SKILLS_MAX} from '../src/real/projects.ts';
+import {foldSkill,hasSkillFolded} from '../src/participation.ts';
+
+test('sought skills: folding ignores case, diacritics and outer spaces; no synonyms',()=>{
+ assert.equal(foldSkill('  Grădinărit '),'gradinarit');
+ assert.equal(foldSkill('ȘȚĂÎÂ şţ'),'staia st');
+ assert.notEqual(foldSkill('Programare'),foldSkill('Dezvoltare software'),'fără sinonime');
+ assert.deepEqual(dedupeSkills([' Marketing ','marketing','Vânzări','vanzari','']),['Marketing','Vânzări']);
+ assert.ok(hasSkillFolded(['Vânzări'],'VANZARI'));
+ assert.equal(skillProblem(Array.from({length:10},(_,i)=>'S'+i),'Nouă',SOUGHT_SKILLS_MAX),'Poți adăuga cel mult 10 competențe.');
+ assert.equal(skillProblem(Array.from({length:10},(_,i)=>'S'+i),'Nouă'),null,'profilul păstrează limita de 15');
+});
+
+test('sought skills: payload keeps values when Colegi/Parteneri are unticked; roles in fixed order; limits',()=>{
+ const f={...emptyProjectForm(),looking_for:['investitie' as const],sought_skills:[' Design ','design','Programare'],sought_roles:['team_leader' as const,'cofondator' as const]};
+ const {priv}=savePayload(f);
+ assert.deepEqual(priv.sought_skills,['Design','Programare'],'valorile se păstrează privat');
+ assert.deepEqual(priv.sought_roles,['cofondator','team_leader']);
+ assert.equal(seeksPeople(['investitie']),false);assert.equal(seeksPeople(['parteneri']),true);
+ assert.ok(formatProblems({...f,sought_skills:Array.from({length:11},(_,i)=>'S'+i)}).some(p=>p.step===5));
+ assert.ok(formatProblems({...f,sought_skills:['x'.repeat(41)]}).some(p=>p.step===5));
+ assert.equal(formatProblems(f).length,0,'opționale: listele goale sau completate nu blochează');
+ assert.equal(formatProblems({...f,sought_skills:[],sought_roles:[]}).length,0);
+});
+
+test('sought skills: form loads private values (owner), drops unknown roles; older rows without the fields stay valid',()=>{
+ const p={id:'p',owner_id:'o',status:'draft',title:'',summary:'',industry:'',stage:'',city:'',is_remote:false,looking_for:['colegi'],investment_public:null,created_at:'',updated_at:'',published_at:null,
+  problem:'',solution:'',market:'',difference:'',business_model:'',revenue:'',costs:'',risks:'',team:'',traction:''} as never;
+ const f=formFromProject(p,{unknown_financials:[],plan_links:[],sought_skills:['Design'],sought_roles:['admin','manager_proiect','cofondator']} as never);
+ assert.deepEqual(f.sought_skills,['Design']);assert.deepEqual(f.sought_roles,['cofondator','manager_proiect']);
+ const old=formFromProject(p,{unknown_financials:[],plan_links:[]} as never);
+ assert.deepEqual(old.sought_skills,[]);assert.deepEqual(old.sought_roles,[]);
+});
+
+test('match with profile: one common skill OR one common role; badge uses the same rule',()=>{
+ const card={sought_skills:['Grădinărit','Design'],sought_roles:['membru_echipa' as const]};
+ assert.deepEqual(commonWithProfile(card,{skills:[' gradinarit '],roles:[]}),{skills:['Grădinărit'],roles:[]});
+ assert.deepEqual(commonWithProfile(card,{skills:[],roles:['membru_echipa']}),{skills:[],roles:['membru_echipa']});
+ assert.deepEqual(commonWithProfile(card,{skills:['Gradina'],roles:['cofondator']}),{skills:[],roles:[]},'potrivire exactă după normalizare, nu parțială');
+});
+
+test('discover projects: creator-only sought filters and match; active filter count',()=>{
+ const c=defaultDiscoverFilters('creator');
+ assert.equal(c.matchMe,false,'„Potrivite cu profilul meu” dezactivat implicit');
+ const a=discoverArgs('creator',{...c,matchMe:true,soughtSkill:'  Grădinărit ',soughtRole:'cofondator',industry:'Retail'},null,13);
+ assert.equal(a.p_match_me,true);assert.equal(a.p_sought_skill,'Grădinărit');assert.equal(a.p_sought_role,'cofondator');assert.equal(a.p_industry,'Retail','filtrele se trimit împreună');
+ const i=discoverArgs('investor',{...defaultDiscoverFilters('investor'),matchMe:true,soughtSkill:'x',soughtRole:'cofondator'},null,13);
+ assert.equal(i.p_match_me,false);assert.equal(i.p_sought_skill,null);assert.equal(i.p_sought_role,null);
+ assert.equal(discoverArgs('creator',{...c,soughtRole:'admin' as never},null,13).p_sought_role,null);
+ assert.equal(activeFilterCount('creator',c),0);
+ assert.equal(activeFilterCount('investor',defaultDiscoverFilters('investor')),0,'„Investiție” preselectat nu se numără');
+ assert.equal(activeFilterCount('investor',{...defaultDiscoverFilters('investor'),looking:[]}),1);
+ assert.equal(activeFilterCount('creator',{...c,matchMe:true,soughtSkill:'x',soughtRole:'cofondator',city:'Cluj',includeRemote:false}),5);
+ assert.equal(activeFilterCount('creator',{...c,maxInvestment:'5'}),0,'plafonul nu există pentru Creator');
+});
+
+test('discover projects api: sought arrays mapped from the public copies only',async()=>{
+ const rows=[{id:'p1',title:'T',summary:'',industry:'',stage:'',city:'',is_remote:true,looking_for:['colegi'],investment_public:null,sought_skills:['Design',3],sought_roles:['admin','cofondator'],published_at:'2026-12-01T00:00:00Z',owner_id:'o',owner_name:'O',owner_avatar_path:null}];
+ const client={rpc:()=>Promise.resolve({data:rows,error:null}),storage:{from:()=>({createSignedUrls:()=>Promise.resolve({data:[],error:null})})}};
+ // @ts-expect-error client simulat parțial
+ const r=await createDiscoverProjectsApi(client).discover('me','creator',defaultDiscoverFilters('creator'),null);
+ assert.deepEqual(r.projects[0].sought_skills,['Design']);assert.deepEqual(r.projects[0].sought_roles,['cofondator']);
 });

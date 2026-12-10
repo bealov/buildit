@@ -1,10 +1,11 @@
 // Match · „Descoperă oameni” (conturi reale, modul Creator) și profilul public al unei persoane.
 // Doar acțiunea „Vezi profilul”: fără like, invitații sau mesaje, care nu au încă funcționalitate reală.
 import {useEffect,useRef,useState,type ReactNode} from 'react';
-import {ArrowUpRight,RefreshCw,SlidersHorizontal} from 'lucide-react';
+import {ArrowUpRight,RefreshCw} from 'lucide-react';
 import {Button,Heading,Section,Empty,Toggle} from '../ui';
 import {Avatar} from '../ProfilePhoto';
 import {DESIRED_ROLES,SKILL_SUGGESTIONS,hoursLabel,participationFromStored,participationToStored,roleName} from '../participation';
+import {FilterPanel} from './FilterPanel';
 import {loadErrorInfo} from './validation.ts';
 import {roleLabel} from './roles.ts';
 import {emptyFilters,filtersActive,filtersProblem,type Cursor,type PeopleApi,type PeopleFilters,type PersonCard,type PublicPerson} from './people.ts';
@@ -57,7 +58,7 @@ export function PeopleView({switcher,filters,onFilters,onReset,filterError,activ
  filters:PeopleFilters;onFilters:(f:PeopleFilters)=>void;onReset:()=>void;filterError:string|null;active:boolean;
  status:Status;error:ErrorInfo|null;people:PersonCard[];hasMore:boolean;more:'idle'|'loading'|'error';onMore:()=>void;onRetry:()=>void;onOpen:(id:string)=>void;switcher?:ReactNode}){
  const set=(patch:Partial<PeopleFilters>)=>onFilters({...filters,...patch});
- const dirty=active||filtersActive(filters)||filters.includeUnknown;
+ const count=[filters.skill.trim(),filters.role,filters.minHours.trim()].filter(Boolean).length+(filters.minHours.trim()&&filters.includeUnknown?1:0);
  let results;
  if(status==='loading')results=<Empty>Se caută persoane…</Empty>;
  else if(status==='error')results=<Empty>Lista nu a putut fi încărcată.{error&&<><br/><small>{error.hint}</small><br/><small>Cod tehnic: {error.code}</small></>}<Button onClick={onRetry}><RefreshCw size={16}/> Încearcă din nou</Button></Empty>;
@@ -74,8 +75,7 @@ export function PeopleView({switcher,filters,onFilters,onReset,filterError,activ
   <p className="intro">Descoperă creatori care vor să se alăture unui proiect. Nu ai nevoie de un proiect propriu.</p>
   {switcher}
   <Section title="Descoperă oameni"/>
-  <form className="panel people-filters" onSubmit={e=>e.preventDefault()} aria-label="Filtre">
-   <div className="filters-head"><SlidersHorizontal size={16}/><strong>Filtre</strong>{dirty&&<button type="button" className="text-button" onClick={onReset}>Resetează filtrele</button>}</div>
+  <FilterPanel count={count} onReset={onReset}>
    <div className="filters-grid">
     <label className="field"><span>Competență</span><input value={filters.skill} maxLength={40} list="people-skill-suggestions" placeholder="ex. Marketing" onChange={e=>set({skill:e.target.value})}/><datalist id="people-skill-suggestions">{SKILL_SUGGESTIONS.map(s=><option key={s} value={s}/>)}</datalist></label>
     <label className="field"><span>Rol dorit</span><select value={filters.role} onChange={e=>set({role:e.target.value})}><option value="">Oricare</option>{DESIRED_ROLES.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
@@ -84,7 +84,7 @@ export function PeopleView({switcher,filters,onFilters,onReset,filterError,activ
    <p className="caption" id="hours-help">Arată persoanele care au declarat cel puțin atâtea ore pe săptămână. Câmpul gol înseamnă fără limită. Disponibilitatea necompletată nu este considerată 0.</p>
    {filters.minHours.trim()&&!filterError&&<Toggle label="Include și persoanele fără disponibilitate completată" checked={filters.includeUnknown} onChange={()=>set({includeUnknown:!filters.includeUnknown})}/>}
    {filterError&&<p className="error" role="alert">{filterError}</p>}
-  </form>
+  </FilterPanel>
   {results}
   <p className="disclaimer">Vezi doar informațiile publice ale profilurilor. Emailul și datele private nu sunt afișate.</p>
  </>;

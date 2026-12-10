@@ -58,7 +58,14 @@ db.projects={};db.project_private={};let clock=0;
 const stamp=()=>new Date(Date.parse('2026-11-22T10:00:00Z')+(++clock)*1000).toISOString().replace('Z','123+00:00');
 const pgErr=(code,message)=>({error:{code,message}});
 function projectInvestment(p){const v=db.project_private[p.id];return p.looking_for.includes('investitie')&&v&&!v.unknown_financials.includes('investment_amount')&&v.investment_amount!=null?Number(v.investment_amount):null}
+const ROLES=['cofondator','membru_echipa','manager_proiect','team_leader'];
+const foldS=v=>String(v??'').toLocaleLowerCase('ro').replace(/[ăâ]/g,'a').replace(/î/g,'i').replace(/[șş]/g,'s').replace(/[țţ]/g,'t');
+const seeks=p=>p.looking_for.includes('colegi')||p.looking_for.includes('parteneri');
+function soughtPublic(p,v){p.sought_skills_public=seeks(p)?[...(v?.sought_skills??[])]:[];p.sought_roles_public=seeks(p)?[...(v?.sought_roles??[])]:[]}
 function validProject(p,v){
+ const sk=v.sought_skills??[],ro=v.sought_roles??[];
+ if(sk.length>10||sk.some(x=>typeof x!=='string'||x!==x.trim()||!x.length||x.length>40)||new Set(sk.map(x=>foldS(x.trim()))).size!==sk.length)return pgErr('23514','sought_skills');
+ if(ro.some(x=>!ROLES.includes(x))||new Set(ro).size!==ro.length)return pgErr('23514','sought_roles');
  if(!STAGES.includes(p.stage))return pgErr('23514','stage');
  if(p.looking_for.some(x=>!LOOK.includes(x)))return pgErr('23514','looking_for');
  for(const k of FIN){const x=v[k];if(x!=null&&!/^\d+(\.\d{1,2})?$/.test(String(x)))return pgErr('23514',k)}
@@ -81,11 +88,14 @@ function saveProject(me,b){
  }
  Object.assign(p,{status:b.p_status,title:pub.title??'',summary:pub.summary??'',industry:pub.industry??'',stage:pub.stage??'',city:pub.city??'',is_remote:!!pub.is_remote,looking_for:LOOK.filter(x=>(pub.looking_for||[]).includes(x))},Object.fromEntries(PROJECT_TEXT.map(k=>[k,pub[k]??''])));
  if((pub.looking_for||[]).some(x=>!LOOK.includes(x)))return pgErr('23514','looking_for');
- const v={...Object.fromEntries(FIN.map(k=>[k,priv[k]??null])),unknown_financials:[...new Set(priv.unknown_financials||[])].sort(),plan_links:priv.plan_links||[]};
+ const old=db.project_private[p.id];
+ // Cheile lipsă (versiune mai veche a aplicației) păstrează valorile existente, ca în save_project.
+ const v={...Object.fromEntries(FIN.map(k=>[k,priv[k]??null])),unknown_financials:[...new Set(priv.unknown_financials||[])].sort(),plan_links:priv.plan_links||[],
+  sought_skills:'sought_skills' in priv?priv.sought_skills||[]:old?.sought_skills??[],sought_roles:'sought_roles' in priv?ROLES.filter(x=>(priv.sought_roles||[]).includes(x)).concat((priv.sought_roles||[]).filter(x=>!ROLES.includes(x))):old?.sought_roles??[]};
  const err=validProject(p,v);if(err)return err;
  const prev=db.projects[p.id];
  if(p.status==='published'&&prev?.status!=='published')p.published_at=stamp();
- p.updated_at=stamp();db.projects[p.id]=p;db.project_private[p.id]=v;p.investment_public=projectInvestment(p);
+ p.updated_at=stamp();db.projects[p.id]=p;db.project_private[p.id]=v;p.investment_public=projectInvestment(p);soughtPublic(p,v);
  return {data:[{id:p.id,status:p.status,updated_at:p.updated_at}]};
 }
 function setProjectStatus(me,b){
@@ -149,11 +159,15 @@ const server=createServer(async(req,res)=>{
    .filter(p=>!look||p.looking_for.some(x=>look.includes(x)))
    .filter(p=>!b.p_industry||p.industry===b.p_industry).filter(p=>!b.p_stage||p.stage===b.p_stage)
    .filter(p=>!city||fold(p.city).includes(city)||(b.p_include_remote!==false&&p.is_remote))
+   .filter(p=>!b.p_sought_skill||(p.sought_skills_public||[]).some(x=>foldS(x).includes(foldS(String(b.p_sought_skill).trim()))))
+   .filter(p=>!b.p_sought_role||(p.sought_roles_public||[]).includes(b.p_sought_role))
+   .filter(p=>{if(!b.p_match_me)return true;const mine=db.profiles[me.id]||{};const ms=(mine.skills||[]).map(x=>foldS(x.trim()));
+    return (p.sought_skills_public||[]).some(x=>ms.includes(foldS(x.trim())))||(p.sought_roles_public||[]).some(x=>(mine.desired_roles||[]).includes(x))})
    .filter(p=>cap==null||(p.looking_for.includes('investitie')&&((p.investment_public!=null&&p.investment_public<=cap)||(p.investment_public==null&&b.p_include_unknown_investment))))
    .sort((x,y)=>(y.published_at||'').localeCompare(x.published_at||'')||y.id.localeCompare(x.id));
   if(b.p_after_published_at&&b.p_after_id)rows=rows.filter(p=>p.published_at<b.p_after_published_at||(p.published_at===b.p_after_published_at&&p.id<b.p_after_id));
   const lim=Math.min(Math.max(Number(b.p_limit??12)||12,1),50);
-  return send(res,200,rows.slice(0,lim).map(p=>({id:p.id,title:p.title,summary:p.summary,industry:p.industry,stage:p.stage,city:p.city,is_remote:p.is_remote,looking_for:p.looking_for,investment_public:p.investment_public,published_at:p.published_at,owner_id:p.owner_id,owner_name:db.profiles[p.owner_id]?.display_name??'',owner_avatar_path:db.profiles[p.owner_id]?.avatar_path??null})));
+  return send(res,200,rows.slice(0,lim).map(p=>({id:p.id,title:p.title,summary:p.summary,industry:p.industry,stage:p.stage,city:p.city,is_remote:p.is_remote,looking_for:p.looking_for,investment_public:p.investment_public,sought_skills:p.sought_skills_public||[],sought_roles:p.sought_roles_public||[],published_at:p.published_at,owner_id:p.owner_id,owner_name:db.profiles[p.owner_id]?.display_name??'',owner_avatar_path:db.profiles[p.owner_id]?.avatar_path??null})));
  }
  if(path==='/rest/v1/projects'||path==='/rest/v1/project_private'){
   if(!me)return send(res,401,{code:'42501'});
@@ -228,6 +242,7 @@ const shot=async n=>{if(process.env.E2E_SHOTS)await page.waitForTimeout(400),awa
 let steps=0;const step=async(name,fn)=>{try{await fn()}catch(e){if(process.env.E2E_DEBUG){await page.screenshot({path:process.env.E2E_DEBUG,fullPage:true});console.log('DEBUG',await page.evaluate(()=>JSON.stringify({dialogs:[...document.querySelectorAll('dialog')].map(d=>({open:d.open,text:d.innerText.slice(0,80)})),labels:[...document.querySelectorAll('label')].filter(l=>l.innerText.includes('Descriere')).map(l=>l.outerHTML.slice(0,300))})))}throw e}steps++;console.log('ok -',name)};
 const text=()=>page.locator('body').innerText();
 const ls=()=>page.evaluate(()=>Object.fromEntries(Object.keys(localStorage).map(k=>[k,localStorage.getItem(k)])));
+const openFilters=async()=>{const t=page.locator('.filters-toggle:visible');if(await t.count()&&await t.getAttribute('aria-expanded')==='false')await t.click()};
 const login=async u=>{await page.getByLabel('Email',{exact:true}).fill(u.email);await page.getByLabel('Parolă',{exact:true}).fill(u.password);await page.getByRole('button',{name:'Intră în cont'}).click()};
 
 try{
@@ -364,7 +379,7 @@ try{
   assert.ok(first.includes('Cora Pop')&&first.includes('Dan Nou'),'Creatori care vor să se alăture');
   for(const n of ['Ana Pop','Emil Investitor','Filip Solo'])assert.ok(!first.includes(n),'exclus: '+n);
   const t=await text();assert.ok(!t.includes('@test.invalid'),'fără emailuri');
-  assert.ok(await page.getByText('Necompletată').first().isVisible(),'profil incomplet: disponibilitatea nu devine 0');
+  assert.ok(await page.getByText('Necompletată',{exact:true}).first().isVisible(),'profil incomplet: disponibilitatea nu devine 0');
   for(const b of ['Invită','Mesaj','Like'])assert.equal(await page.getByRole('button',{name:b}).count(),0,'fără buton '+b);
   const img=await cards().filter({hasText:'Cora Pop'}).locator('img').getAttribute('src');assert.ok(img.includes('/object/sign/avatars/')&&img.includes('token=batch-'),'fotografii semnate într-un singur apel');
   await shot('5-descopera-oameni');
@@ -375,6 +390,7 @@ try{
   assert.equal(await page.getByRole('button',{name:'Arată mai multe'}).count(),0);
  });
  await step('filtre: competență, rol, minimum ore (necompletat ≠ 0), resetare, valoare invalidă',async()=>{
+  await openFilters();
   await page.getByLabel('Competență').fill('PROGRAM');await waitCards(1);assert.deepEqual(await names(),['Cora Pop']);
   await page.getByLabel('Competență').fill('zzz');await page.getByText('Nicio persoană nu corespunde filtrelor').waitFor();
   await page.getByRole('button',{name:'Resetează filtrele'}).first().click();await waitCards(12);
@@ -459,7 +475,16 @@ try{
   await input('Preț unitar (€), dacă se aplică').fill('1,234');
   await goStep(4);await page.getByLabel('Linkuri către planul de afaceri (câte unul pe rând)').fill('https://plan.example/secret');
   await goStep(5);
+  assert.equal(await page.getByText('De cine are nevoie proiectul?').count(),0,'secțiunea apare doar cu Colegi/Parteneri');
   await page.getByRole('button',{name:'Colegi',exact:true}).click();await page.getByRole('button',{name:'Investiție',exact:true}).click();
+  await page.getByText('De cine are nevoie proiectul?').waitFor();await page.getByText('Recomandare: adaugă cel puțin o competență sau un rol').waitFor();
+  await page.getByRole('button',{name:'Design',exact:true}).click();
+  await page.getByLabel('Altă competență (competențe căutate (cel mult 10))').fill('  Grădinărit ');await page.getByRole('button',{name:'Adaugă'}).click();
+  await page.getByLabel('Altă competență (competențe căutate (cel mult 10))').fill('GRADINARIT');await page.getByRole('button',{name:'Adaugă'}).click();
+  await page.getByText('Competența este deja în listă.').waitFor();await page.getByLabel('Altă competență (competențe căutate (cel mult 10))').fill('');
+  await page.getByRole('button',{name:'Team leader',exact:true}).click();
+  assert.equal(await page.getByText('Recomandare: adaugă').count(),0,'recomandarea dispare');
+  await page.getByText('Competențe căutate: Design · Grădinărit').waitFor();await page.getByText('Roluri căutate: Team leader').waitFor();
   await page.getByText('Investiție căutată: 25000,50 EUR').first().waitFor();
   await page.getByRole('button',{name:'Publică proiectul'}).click();
   await page.getByText(/Verifică „Preț unitar.*cel mult două zecimale/).waitFor();
@@ -471,6 +496,9 @@ try{
   assert.equal(p.status,'published');assert.ok(p.is_remote&&p.city==='');assert.deepEqual(p.looking_for,['colegi','investitie']);
   assert.equal(v.monthly_revenue,'0','zero');assert.equal(v.fixed_costs,null);assert.deepEqual(v.unknown_financials,['fixed_costs'],'neestimat');assert.equal(v.variable_costs,null,'necompletat');
   assert.equal(v.unit_price,'12.5');assert.deepEqual(v.plan_links,['https://plan.example/secret']);
+  assert.deepEqual(v.sought_skills,['Design','Grădinărit']);assert.deepEqual(v.sought_roles,['team_leader']);assert.deepEqual(p.sought_skills_public,['Design','Grădinărit'],'publicate cu Colegi');
+  await page.getByRole('heading',{name:'Echipa caută'}).waitFor();
+  assert.ok(await page.locator('.bottom-nav button.active',{hasText:'Proiecte'}).count(),'proiectul propriu → „Proiecte” activ');
   const t=await text();for(const s of ['Date private (vizibile doar ție)','Nu am estimat încă','Necompletat','0 EUR','https://plan.example/secret','Remote / Online'])assert.ok(t.includes(s),s);
   await shot('7-proiect-proprietar');
  });
@@ -482,7 +510,7 @@ try{
   const id=projectId();
   await asC(async p2=>{await p2.goto(ORIGIN+'/#project/'+id);await p2.getByRole('heading',{name:'Atelier verde'}).waitFor();
    const t=await p2.locator('body').innerText();
-   for(const s of ['Mobilier din materiale reciclate.','Investiție căutată: 25.000,5 EUR','Ana Pop','Vezi profilul','Caută: Colegi · Investiție'])assert.ok(t.includes(s),s);
+   for(const s of ['Mobilier din materiale reciclate.','Investiție căutată: 25.000,5 EUR','Ana Pop','Vezi profilul','Caută: Colegi · Investiție','Echipa caută','Grădinărit','Team leader'])assert.ok(t.includes(s),s);
    for(const s of ['plan.example','Date private','Nu am estimat încă','Editează proiectul','Retrage din publicare','Șterge','@test.invalid'])assert.ok(!t.includes(s),'ascuns: '+s);
    await p2.getByRole('button',{name:/Vezi profilul/}).click();await p2.getByText('MATCH · PROFIL PUBLIC').waitFor();await p2.getByRole('heading',{name:'Ana Pop',level:2}).waitFor();
    if(process.env.E2E_SHOTS)await p2.goto(ORIGIN+'/#project/'+id),await p2.getByRole('heading',{name:'Atelier verde'}).waitFor(),await p2.screenshot({path:join(process.env.E2E_SHOTS,'8-proiect-alt-utilizator.png'),fullPage:true});});
@@ -499,6 +527,22 @@ try{
   assert.deepEqual(db.projects[id].looking_for,['colegi','parteneri']);assert.equal(db.projects[id].investment_public,null);
   assert.equal(Number(db.project_private[id].investment_amount),25000.5,'suma rămâne salvată privat');
   await asC(async p2=>{await p2.goto(ORIGIN+'/#project/'+id);await p2.getByRole('heading',{name:'Atelier verde'}).waitFor();assert.ok(!(await p2.locator('body').innerText()).includes('Investiție'),'fără investiție: nu apare public')});
+ });
+ await step('proiecte: debifarea „Colegi” și „Parteneri” ascunde competențele și rolurile căutate fără să le șteargă; rebifarea le afișează din nou',async()=>{
+  const id=projectId();
+  await page.getByRole('button',{name:'Editează proiectul'}).click();await page.getByText('Editează proiectul publicat').waitFor();
+  await goStep(5);await page.getByRole('button',{name:'Colegi',exact:true}).click();await page.getByRole('button',{name:'Parteneri',exact:true}).click();await page.getByRole('button',{name:'Investiție',exact:true}).click();
+  await page.getByText(/sunt păstrate, dar nu sunt afișate public/).waitFor();assert.equal(await page.getByText('De cine are nevoie proiectul?').count(),0);
+  await page.getByRole('button',{name:'Salvează modificările'}).click();await page.getByRole('button',{name:'Actualizează proiectul publicat'}).click();
+  await page.getByText('Proiectul publicat a fost actualizat.').waitFor();
+  assert.deepEqual(db.project_private[id].sought_skills,['Design','Grădinărit'],'păstrate privat');assert.deepEqual(db.projects[id].sought_skills_public,[],'ascunse public');
+  await page.getByText(/Păstrate doar pentru tine/).waitFor();
+  await asC(async p2=>{await p2.goto(ORIGIN+'/#project/'+id);await p2.getByRole('heading',{name:'Atelier verde'}).waitFor();const t=await p2.locator('body').innerText();assert.ok(!t.includes('Echipa caută')&&!t.includes('Grădinărit'),'alt utilizator nu le vede')});
+  await page.getByRole('button',{name:'Editează proiectul'}).click();await goStep(5);await page.getByRole('button',{name:'Parteneri',exact:true}).click();
+  await page.getByRole('button',{name:'Grădinărit',exact:false}).first().waitFor();
+  await page.getByRole('button',{name:'Salvează modificările'}).click();await page.getByRole('button',{name:'Actualizează proiectul publicat'}).click();
+  await page.getByText('Proiectul publicat a fost actualizat.').waitFor();
+  assert.deepEqual(db.projects[id].sought_skills_public,['Design','Grădinărit'],'reapar');assert.deepEqual(db.projects[id].sought_roles_public,['team_leader']);
  });
  await step('proiecte: „Renunță” păstrează versiunea anterioară',async()=>{
   const id=projectId();
@@ -577,7 +621,7 @@ try{
  });
  // ---- Descoperă proiecte (server simulat; regulile reale sunt testate în test:db)
  const DAN='dddddddd-0000-4000-8000-000000000004';
- const seedP=(id,owner,status,extra)=>{db.projects[id]={id,owner_id:owner,status,title:id,summary:'Rezumat.',industry:'Retail',stage:'idee',city:'',is_remote:false,looking_for:['colegi'],investment_public:null,created_at:stamp(),updated_at:stamp(),published_at:status==='published'?stamp():null,...Object.fromEntries(PROJECT_TEXT.map(k=>[k,''])),...extra};db.project_private[id]={...Object.fromEntries(FIN.map(k=>[k,null])),unknown_financials:[],plan_links:['https://secret.example/plan']}};
+ const seedP=(id,owner,status,extra)=>{db.projects[id]={id,owner_id:owner,status,title:id,summary:'Rezumat.',industry:'Retail',stage:'idee',city:'',is_remote:false,looking_for:['colegi'],investment_public:null,created_at:stamp(),updated_at:stamp(),published_at:status==='published'?stamp():null,...Object.fromEntries(PROJECT_TEXT.map(k=>[k,''])),...extra};db.project_private[id]={...Object.fromEntries(FIN.map(k=>[k,null])),unknown_financials:[],plan_links:['https://secret.example/plan'],sought_skills:extra?.sought_skills??[],sought_roles:extra?.sought_roles??[]};delete db.projects[id].sought_skills;delete db.projects[id].sought_roles;soughtPublic(db.projects[id],db.project_private[id])};
  const dcards=()=>page.locator('.project-discover-card');
  const dnames=async()=>(await dcards().locator('.project-card-title').allInnerTexts());
  const waitD=async n=>{await page.waitForFunction(k=>document.querySelectorAll('.project-discover-card').length===k&&!document.body.innerText.includes('Se caută proiecte'),n)};
@@ -603,6 +647,7 @@ try{
   await shot('12-descopera-proiecte-creator');
  });
  await step('Descoperă proiecte (Creator): filtre, deschiderea proiectului și revenirea cu filtrele păstrate; comutatorul Oameni · Proiecte',async()=>{
+  await openFilters();
   await page.getByLabel('Caută în titlu și descriere').fill('CAFENEA');await waitD(1);assert.deepEqual(await dnames(),['Cafenea de cartier']);
   await page.getByLabel('Caută în titlu și descriere').fill('');await waitD(12);
   await page.getByRole('button',{name:'Investiție',exact:true}).click();await waitD(3);
@@ -619,10 +664,61 @@ try{
   await page.getByRole('tablist',{name:'Ce descoperi'}).getByRole('tab',{name:'Proiecte'}).last().click();await waitD(1);
   await page.getByRole('button',{name:'Resetează filtrele'}).click();await waitD(12);
  });
+ await step('Potrivite cu profilul meu (Creator): dezactivat implicit; o competență sau un rol comun; se combină cu celelalte filtre; insigna „Comun cu profilul tău”',async()=>{
+  assert.deepEqual([db.profiles[users.A.id].skills,db.profiles[users.A.id].desired_roles],[['Marketing','Juridic'],['cofondator']],'profilul Anei');
+  seedP('dp-m-skill',users.C.id,'published',{title:'Agenție locală',looking_for:['colegi'],sought_skills:['MARKETING','Design'],published_at:'2026-11-23T12:00:00.000+00:00'});
+  seedP('dp-m-role',users.C.id,'published',{title:'Aplicație de rezervări',industry:'IT & Tech',looking_for:['parteneri'],sought_roles:['cofondator'],published_at:'2026-11-23T11:00:00.000+00:00'});
+  seedP('dp-m-hidden',users.C.id,'published',{title:'Doar investiție',looking_for:['investitie'],sought_skills:['Marketing'],sought_roles:['cofondator'],published_at:'2026-11-23T10:00:00.000+00:00'});
+  await page.reload();await page.getByRole('button',{name:'Match',exact:true}).click();
+  await page.getByRole('tablist',{name:'Ce descoperi'}).getByRole('tab',{name:'Proiecte'}).click();await waitD(12);
+  await openFilters();
+  const match=page.getByLabel('Potrivite cu profilul meu');
+  assert.equal(await match.isChecked(),false,'dezactivat implicit');
+  await page.getByText('Se aplică împreună cu celelalte filtre').waitFor();await page.getByText('Nu este o evaluare a compatibilității',{exact:false}).waitFor();
+  assert.ok((await dcards().filter({hasText:'Agenție locală'}).innerText()).includes('Comun cu profilul tău: MARKETING'),'insigna: competență comună (fără diferențe de majuscule)');
+  assert.ok((await dcards().filter({hasText:'Aplicație de rezervări'}).innerText()).includes('Comun cu profilul tău: Cofondator'),'insigna: rol comun');
+  assert.ok(!(await dcards().filter({hasText:'Doar investiție'}).innerText()).includes('Comun cu profilul tău'),'valorile ascunse nu apar');
+  await match.check();await waitD(2);
+  assert.deepEqual(await dnames(),['Agenție locală','Aplicație de rezervări'],'competență SAU rol comun; proiectul doar cu investiție este exclus');
+  await page.getByLabel('Industrie').selectOption('IT & Tech');await waitD(1);assert.deepEqual(await dnames(),['Aplicație de rezervări'],'potrivire ȘI industrie');
+  await page.getByLabel('Industrie').selectOption('Agricultură');await page.getByText('Niciun proiect publicat nu caută o competență sau un rol din profilul tău și, în același timp').waitFor();
+  await page.getByLabel('Industrie').selectOption('');await waitD(2);
+  await page.getByLabel('Competență căutată').fill('  design ');await waitD(1);assert.deepEqual(await dnames(),['Agenție locală'],'potrivire ȘI competență căutată');
+  await page.getByLabel('Rol căutat').selectOption('cofondator');await page.getByText('Niciun proiect publicat nu caută').waitFor();
+  await page.getByLabel('Competență căutată').fill('');await waitD(1);assert.deepEqual(await dnames(),['Aplicație de rezervări'],'potrivire ȘI rol căutat');
+  await page.getByText('Filtre (2 active)').waitFor();
+  if(Number(process.env.E2E_WIDTH||390)<=600){
+   await page.locator('.filters-toggle:visible').click();
+   assert.equal(await page.getByLabel('Rol căutat').isVisible(),false,'panoul se restrânge');
+   await page.getByText('Filtre (2 active)').waitFor();assert.ok(await page.getByRole('button',{name:'Resetează filtrele'}).first().isVisible(),'resetarea rămâne vizibilă');
+   assert.deepEqual(await dnames(),['Aplicație de rezervări'],'rezultatele rămân');
+   await shot('14-filtre-restranse');
+   await page.locator('.filters-toggle:visible').click();
+   assert.equal(await page.getByLabel('Rol căutat').inputValue(),'cofondator','selecțiile se păstrează');assert.equal(await match.isChecked(),true);
+  }
+  await dcards().first().getByRole('button',{name:/Vezi proiectul/}).click();await page.getByRole('heading',{name:'Aplicație de rezervări'}).waitFor();
+  await page.locator('.bottom-nav button.active',{hasText:'Match'}).waitFor();assert.equal(await page.locator('.bottom-nav button.active',{hasText:'Proiecte'}).count(),0,'proiectul altcuiva → „Match” activ');
+  const t=await page.locator('main').innerText();assert.ok(t.includes('Echipa caută')&&t.includes('Cofondator'));
+  await page.getByRole('button',{name:'Înapoi'}).click();await waitD(1);
+  await page.getByRole('button',{name:'Resetează filtrele'}).first().click();await waitD(12);assert.equal(await match.isChecked(),false,'resetarea dezactivează potrivirea');
+  await shot('15-potrivite');
+ });
+ await step('Potrivite cu profilul meu: profil fără competențe și roluri → explicație și link spre profil, fără listă goală',async()=>{
+  const prof=db.profiles[users.A.id],saved={skills:prof.skills,desired_roles:prof.desired_roles};prof.skills=[];prof.desired_roles=[];
+  await page.reload();await page.getByRole('button',{name:'Match',exact:true}).click();
+  await page.getByRole('tablist',{name:'Ce descoperi'}).getByRole('tab',{name:'Proiecte'}).click();await waitD(12);await openFilters();
+  await page.getByText('adaugă în profil cel puțin o competență sau un rol dorit').waitFor();
+  assert.equal(await page.getByLabel('Potrivite cu profilul meu').count(),0,'fără comutator nefuncțional');
+  assert.equal(await page.getByText('Comun cu profilul tău').count(),0);
+  await page.getByRole('button',{name:'Completează profilul'}).click();await page.getByRole('heading',{name:'Profil și preferințe'}).waitFor();
+  Object.assign(prof,saved);await page.reload();
+  for(const id of ['dp-m-skill','dp-m-role','dp-m-hidden']){delete db.projects[id];delete db.project_private[id]}
+ });
  await step('Descoperă (Investitor): „Investiție” preselectat; plafonul exclude „de stabilit” implicit; debifarea golește plafonul',async()=>{
   await page.getByRole('button',{name:/Cont real · Ana/}).click();await page.getByRole('button',{name:'Ieși din cont'}).click();await page.getByText('Te-ai deconectat.').waitFor();
   await login(users.B);await page.getByRole('heading',{name:/Bună, Bogdan/}).waitFor();
   await page.getByRole('button',{name:'Descoperă',exact:true}).click();await waitD(3);
+  await openFilters();
   assert.equal(await page.getByRole('button',{name:'Investiție',exact:true}).getAttribute('aria-pressed'),'true');
   assert.deepEqual((await dnames()).sort(),['Atelier de mobilier','Grădină urbană','Platformă educațională']);
   await page.getByText('nu contribuția ta').waitFor();

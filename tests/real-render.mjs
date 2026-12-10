@@ -155,12 +155,18 @@ PP.preferProjectsTab('X','published');assert.equal(PP.initialProjectsTab([proj()
  for(const t of ['Date private','plan.example','Editează proiectul','Publică','Șterge','Retrage','Nu am estimat încă','Investiție inițială','Venit lunar','@','Ciornă','Secțiuni necompletate'])lacks(h,t,'alt utilizator');}
 {const h=page({project:proj({status:'published',looking_for:['colegi','parteneri'],investment_public:null}),priv:null,owner:ownerCard},'B');lacks(h,'Investiție','fără căutare de investiție: nu apare');has(h,'Caută: Colegi · Parteneri','fără investiție');}
 {const h=page({project:proj({status:'published',looking_for:['investitie'],investment_public:null}),priv:null,owner:ownerCard},'B');has(h,'Investiție de stabilit','investiție fără sumă');}
+// „Echipa caută”
+{const h=page({project:proj({status:'published',sought_skills_public:['Design','Grădinărit'],sought_roles_public:['cofondator']}),priv:null,owner:ownerCard},'B');for(const t of ['Echipa caută','Design','Grădinărit','Cofondator'])has(h,t,'alt utilizator: echipa caută');lacks(h,'Păstrate doar pentru tine','alt utilizator');}
+lacks(page({project:proj({status:'published',looking_for:['investitie'],sought_skills_public:[],sought_roles_public:[]}),priv:null,owner:ownerCard},'B'),'Echipa caută','fără copii publice: secțiunea lipsește');
+{const h=page({project:proj({status:'published',looking_for:['investitie'],sought_skills_public:[],sought_roles_public:[]}),priv:{...privP,sought_skills:['Design'],sought_roles:['team_leader']},owner:ownerCard},'A');has(h,'Echipa caută','proprietar: valori păstrate');has(h,'Team leader','proprietar');has(h,'Păstrate doar pentru tine','proprietar: ascunse public');}
+{const h=page({project:proj({sought_skills_public:[],sought_roles_public:[]}),priv:{...privP,sought_skills:['Design'],sought_roles:[]},owner:ownerCard},'A');has(h,'Devin vizibile celorlalți după publicare','ciornă cu valori');}
+has(page({project:proj({status:'published'}),priv:{...privP,sought_skills:[],sought_roles:[]},owner:ownerCard},'A'),'Nu ai adăugat competențe sau roluri căutate','proprietar fără valori');
 has(page(null,'B',{state:{status:'missing'}}),'nu există sau nu este publicat','ciornă străină / inexistentă');
 {const h=page({project:proj(),priv:privP,owner:ownerCard},'A',{modal:'delete'});has(h,'Ștergi definitiv ciorna','confirmare ștergere');}
 {const h=page({project:proj({status:'published'}),priv:privP,owner:ownerCard},'A',{modal:'unpublish'});has(h,'devine o ciornă privată','confirmare retragere');has(h,'Informațiile se păstrează','confirmare retragere');}
 // Formular
 const wiz=(initial,step=0)=>html(React.createElement(PP.ProjectWizard,{api:{},userId:'A',initial,nav:noop,notify:noop,startStep:step}));
-const emptyForm={title:'',summary:'',industry:'',stage:'',city:'',is_remote:false,looking_for:[],...textCols,fin:{monthly_revenue:'',fixed_costs:'',variable_costs:'',initial_investment:'',investment_amount:'',monthly_growth_pct:'',unit_price:'',unit_cost:''},unknown:[],links:''};
+const emptyForm={title:'',summary:'',industry:'',stage:'',city:'',is_remote:false,looking_for:[],...textCols,fin:{monthly_revenue:'',fixed_costs:'',variable_costs:'',initial_investment:'',investment_amount:'',monthly_growth_pct:'',unit_price:'',unit_cost:''},unknown:[],links:'',sought_skills:[],sought_roles:[]};
 {const init={id:null,updated_at:null,status:'draft',form:emptyForm};
  const s0=wiz(init,0);for(const t of ['PASUL 1 DIN 6','Dă formă ideii tale','Titlul proiectului','Descriere scurtă','Alege industria','Alege stadiul','Idee','În dezvoltare','Deja lansat','Oraș','Remote / Online','Salvează ciorna','Renunță','Continuă'])has(s0,t,'pas 1');
  lacks(s0,'Publică proiectul','publicarea doar la pasul 6');
@@ -170,6 +176,13 @@ const emptyForm={title:'',summary:'',industry:'',stage:'',city:'',is_remote:fals
  for(const t of ['Marketplace','Vreau să vând'])lacks(s5,t,'fără bifa Marketplace');
  const inv=wiz({...init,form:{...emptyForm,looking_for:['investitie']}},5);has(inv,'Investiție de stabilit','pas 6 investiție fără sumă');
  const inv2=wiz({...init,form:{...emptyForm,looking_for:['investitie'],fin:{...emptyForm.fin,investment_amount:'5000'}}},5);has(inv2,'Investiție căutată: 5000 EUR','pas 6 investiție cu sumă');}
+// Pasul 6: competențe și roluri căutate
+{const init={id:null,updated_at:null,status:'draft'};
+ const col=wiz({...init,form:{...emptyForm,looking_for:['colegi']}},5);
+ for(const t of ['De cine are nevoie proiectul?','Opțional.','Competențe căutate (cel mult 10)','Roluri căutate','Cofondator','Membru al echipei','Manager de proiect','Team leader','Altă competență','Recomandare: adaugă cel puțin o competență sau un rol','Poți publica și fără ele'])has(col,t,'pas 6 cu Colegi');
+ const inv=wiz({...init,form:{...emptyForm,looking_for:['investitie']}},5);lacks(inv,'De cine are nevoie proiectul?','fără Colegi/Parteneri: secțiunea ascunsă');lacks(inv,'Recomandare: adaugă','fără Colegi/Parteneri: fără recomandare');
+ const kept=wiz({...init,form:{...emptyForm,looking_for:['investitie'],sought_skills:['Design'],sought_roles:['cofondator']}},5);has(kept,'sunt păstrate, dar nu sunt afișate public','valori păstrate, ascunse');has(kept,'Reapar dacă bifezi','valori păstrate, ascunse');lacks(kept,'Competențe căutate: Design','previzualizarea nu le arată');
+ const full=wiz({...init,form:{...emptyForm,looking_for:['parteneri'],sought_skills:['Design','Grădinărit'],sought_roles:['manager_proiect']}},5);has(full,'Competențe căutate: Design · Grădinărit','previzualizare');has(full,'Roluri căutate: Manager de proiect','previzualizare');lacks(full,'Recomandare: adaugă','cu valori: fără recomandare');}
 {const pub={id:'p1',updated_at:'t',status:'published',form:{...emptyForm,title:'T'}};const h=wiz(pub,0);has(h,'Editează proiectul publicat','editare publicat');has(h,'doar după ce confirmi actualizarea','editare publicat');has(h,'Salvează modificările','editare publicat');lacks(h,'Salvează ciorna','editare publicat');}
 // Integrare: Creator vs Investitor
 store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'creator'}));
@@ -183,8 +196,8 @@ store.delete('buildit-real-mode');
 // Descoperă proiecte (date simulate)
 await build({entryPoints:['src/real/DiscoverProjects.tsx'],bundle:true,platform:'node',format:'esm',packages:'external',loader:{'.css':'empty'},outfile:'tests/.render-discover-projects.mjs'});
 const DP=await import('./.render-discover-projects.mjs');
-const dflt=role=>({search:'',looking:role==='investor'?['investitie']:[],industry:'',stage:'',city:'',includeRemote:true,maxInvestment:'',includeUnknown:false});
-const card=(extra={})=>({id:'x1',title:'Cafenea de cartier',summary:'Cafenea cu specific local.',industry:'Retail',stage:'idee',city:'Cluj',is_remote:false,looking_for:['colegi'],investment_public:null,published_at:'2026-11-20T10:00:00Z',owner_id:'o1',owner_name:'Flavia Dev',owner_avatar_path:'o1/avatar.jpg',ownerAvatarUrl:'https://signed/o1',...extra});
+const dflt=role=>({search:'',looking:role==='investor'?['investitie']:[],industry:'',stage:'',city:'',includeRemote:true,maxInvestment:'',includeUnknown:false,matchMe:false,soughtSkill:'',soughtRole:''});
+const card=(extra={})=>({id:'x1',title:'Cafenea de cartier',summary:'Cafenea cu specific local.',industry:'Retail',stage:'idee',city:'Cluj',is_remote:false,looking_for:['colegi'],investment_public:null,published_at:'2026-11-20T10:00:00Z',owner_id:'o1',owner_name:'Flavia Dev',owner_avatar_path:'o1/avatar.jpg',ownerAvatarUrl:'https://signed/o1',sought_skills:[],sought_roles:[],...extra});
 const dv=(role,extra={})=>html(React.createElement(DP.ProjectsDiscoverView,{role,filters:dflt(role),onFilters:noop,onReset:noop,filterError:null,atDefaults:true,status:'ready',error:null,items:[],hasMore:false,more:'idle',onMore:noop,onRetry:noop,onOpen:noop,nav:noop,onShowAll:noop,...extra}));
 const NO_ACT=['Sunt interesat','Invită','Mesaj','Like','Trimite','swipe-actions','plan_links','secret','Venit','Costuri','@'];
 {const h=dv('creator',{items:[card(),card({id:'x2',title:'Platformă',looking_for:['investitie','colegi'],investment_public:50000,is_remote:true,city:''}),card({id:'x3',title:'Atelier',looking_for:['investitie'],investment_public:null}),card({id:'x4',title:'Grădină',looking_for:['investitie'],investment_public:0})]});
@@ -206,6 +219,17 @@ has(dv('creator',{status:'loading'}),'Se caută proiecte','încărcare');
 {const h=dv('creator',{filters:{...dflt('creator'),search:'zzz'},atDefaults:false});has(h,'Niciun proiect nu corespunde filtrelor','fără rezultate');has(h,'Resetează filtrele','fără rezultate');}
 has(dv('creator',{items:[card()],hasMore:true}),'Arată mai multe','paginare');
 has(dv('investor',{filters:{...dflt('investor'),maxInvestment:'1,234'},filterError:'Investiția totală căutată (maximum): folosește cel mult două zecimale.',atDefaults:false}),'cel mult două zecimale','plafon invalid');
+// Competențe și roluri căutate + „Potrivite cu profilul meu”
+const prof={skills:['marketing',' GRADINARIT '],roles:['cofondator']};
+{const h=dv('creator',{profile:prof,items:[card({sought_skills:['Marketing','Grădinărit','Design','Vânzări','Finanțe'],sought_roles:['cofondator','team_leader']}),card({id:'x2',title:'Fără comun',sought_skills:['Design'],sought_roles:['membru_echipa']})]});
+ for(const t of ['Potrivite cu profilul meu','cel puțin o competență sau un rol din profilul tău','marketing,  GRADINARIT , Cofondator','Majusculele, diacriticele și spațiile de la capete nu contează','Se aplică împreună cu celelalte filtre','Nu este o evaluare a compatibilității','Competență căutată','Rol căutat','Competențe căutate:','+2','Roluri căutate: Cofondator · Team leader','Comun cu profilul tău: Marketing · Grădinărit · Cofondator'])has(h,t,'creator cu profil');
+ assert.equal((h.match(/Comun cu profilul tău/g)||[]).length,1,'insigna doar unde există ceva comun');checks++;
+ for(const t of ['Se potrivește cu tine','scor','compatibil cu'])lacks(h,t,'fără formulări de evaluare');
+ lacks(h,'>Filtre (','fără filtre active: fără număr');lacks(h,'Resetează filtrele','fără filtre active: fără resetare');}
+{const h=dv('creator',{profile:{skills:[],roles:[]},items:[card()]});has(h,'adaugă în profil cel puțin o competență sau un rol dorit','profil gol: explicație');has(h,'Completează profilul','profil gol: link');lacks(h,'type="checkbox"','profil gol: fără comutator nefuncțional');}
+{const h=dv('creator',{profile:prof,filters:{...dflt('creator'),matchMe:true},atDefaults:false});has(h,'Niciun proiect publicat nu caută o competență sau un rol din profilul tău.','potrivire fără rezultate');has(h,'Dezactivează „Potrivite cu profilul meu”','potrivire fără rezultate');has(h,'Editează profilul','potrivire fără rezultate');has(h,'Filtre (1 activ)','număr filtre');has(h,'Resetează filtrele','resetare vizibilă');}
+{const h=dv('creator',{profile:prof,filters:{...dflt('creator'),matchMe:true,industry:'Retail',soughtRole:'cofondator'},atDefaults:false});has(h,'și, în același timp, nu corespunde celorlalte filtre alese','potrivire + alte filtre');has(h,'Filtre (3 active)','număr filtre');}
+{const h=dv('investor',{profile:prof,items:[card({looking_for:['investitie','colegi'],sought_skills:['Marketing'],sought_roles:['cofondator']})]});lacks(h,'Potrivite cu profilul meu','investitor: fără potrivire');lacks(h,'Competență căutată','investitor: fără filtru');lacks(h,'Rol căutat','investitor: fără filtru');lacks(h,'Comun cu profilul tău','investitor: fără insignă');has(h,'Competențe căutate:','investitor vede ce caută proiectul');}
 // Integrare: comutatorul din Match (Creator) și „Descoperă” (Investitor)
 store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'creator'}));
 {const h=view('match',['creator']);has(h,'aria-label="Ce descoperi"','comutator Oameni · Proiecte');has(h,'>Oameni<','comutator');has(h,'>Proiecte<','comutator');has(h,'Descoperă oameni','implicit: Oameni');}

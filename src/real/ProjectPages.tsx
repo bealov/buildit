@@ -6,8 +6,10 @@ import {Button,Heading,Section,Empty,Modal,Toggle} from '../ui';
 import {Avatar} from '../ProfilePhoto';
 import {industries} from '../model';
 import {loadErrorInfo} from './validation.ts';
+import {RolePicker,SkillPicker} from '../ParticipationFields';
+import {hasSkillFolded,roleName} from '../participation';
 import {FIN_FIELDS,LOOKING_FOR,MAX_PROJECTS,STAGES,TEXT_FIELDS,emptyProjectForm,finDisplay,formFromProject,formatProblems,investmentLabel,locationLabel,lookingName,parseLinks,
- projectErrorMessage,publishMissing,stageName,type FinKey,type LookingFor,type ProjectBundle,type ProjectForm,type ProjectsApi,type PublicProject,type TextKey} from './projects.ts';
+ projectErrorMessage,publishMissing,seeksPeople,stageName,SOUGHT_SKILLS_MAX,type FinKey,type LookingFor,type ProjectBundle,type ProjectForm,type ProjectsApi,type PublicProject,type TextKey} from './projects.ts';
 
 type ErrorInfo={code:string;hint:string};
 const codeOf=(e:unknown)=>(e as {code?:string}|null)?.code??null;
@@ -152,11 +154,22 @@ export function ProjectWizard({api,userId,initial,nav,notify,startStep=0}:{api:P
     <fieldset className="looking-for"><legend>Ce caută proiectul? (poți alege mai multe)</legend>
      <div className="chips wrap">{LOOKING_FOR.map(([id,label])=><button type="button" key={id} aria-pressed={form.looking_for.includes(id)} className={form.looking_for.includes(id)?'active':''} onClick={()=>toggleLooking(id)}>{label}</button>)}</div>
     </fieldset>
+    {seeksPeople(form.looking_for)
+     ?<section className="sought-fields" aria-labelledby="sought-title">
+      <h3 id="sought-title">De cine are nevoie proiectul?</h3>
+      <p className="caption">Opțional. Folosește aceleași competențe și roluri ca profilurile Creator, ca proiectul să apară la „Potrivite cu profilul meu”. Le văd toți utilizatorii autentificați după publicare.</p>
+      <SkillPicker legend={`Competențe căutate (cel mult ${SOUGHT_SKILLS_MAX})`} skills={form.sought_skills} max={SOUGHT_SKILLS_MAX} has={hasSkillFolded} onChange={v=>set('sought_skills',v)}/>
+      <RolePicker legend="Roluri căutate" roles={form.sought_roles} onChange={v=>set('sought_roles',v)} caption="„Cofondator” nu oferă automat un statut sau drepturi speciale."/>
+      {!form.sought_skills.length&&!form.sought_roles.length&&<p className="notice">Recomandare: adaugă cel puțin o competență sau un rol, ca persoanele potrivite să găsească proiectul mai ușor. Poți publica și fără ele.</p>}
+     </section>
+     :(form.sought_skills.length>0||form.sought_roles.length>0)&&<p className="caption"><Lock size={12}/> Competențele și rolurile căutate sunt păstrate, dar nu sunt afișate public și nu apar în căutare cât timp proiectul nu caută colegi sau parteneri. Reapar dacă bifezi „Colegi” sau „Parteneri”.</p>}
     {form.looking_for.includes('investitie')&&<p className="caption">{previewInvestment}. Suma se completează la pasul 4 („Investiție căutată”). Poți publica și fără sumă: apare „Investiție de stabilit”. <button type="button" className="text-button" onClick={()=>setStep(3)}>Mergi la pasul 4</button></p>}
     <h3>Previzualizare (ce văd ceilalți după publicare)</h3>
     <div className="project-preview"><strong>{form.title.trim()||'Proiect fără titlu'}</strong><p>{form.summary.trim()||'Descrierea scurtă apare aici.'}</p>
      <small>{[stageName(form.stage),form.industry,locationLabel(form)].filter(Boolean).join(' · ')}</small>
      {form.looking_for.length>0&&<p className="caption">Caută: {LOOKING_FOR.filter(([id])=>form.looking_for.includes(id)).map(([,l])=>l).join(' · ')}</p>}
+     {seeksPeople(form.looking_for)&&form.sought_skills.length>0&&<p className="caption">Competențe căutate: {form.sought_skills.join(' · ')}</p>}
+     {seeksPeople(form.looking_for)&&form.sought_roles.length>0&&<p className="caption">Roluri căutate: {form.sought_roles.map(roleName).join(' · ')}</p>}
      {previewInvestment&&<p><strong>{previewInvestment}</strong></p>}</div>
     <p className="caption">Celelalte date financiare și linkurile către plan rămân private.</p>
    </>}
@@ -178,13 +191,28 @@ export function ProjectWizard({api,userId,initial,nav,notify,startStep=0}:{api:P
 }
 const LIMITS_TITLE=120;
 
+/** „Echipa caută”: ceilalți văd copiile publice; proprietarul vede valorile salvate și dacă sunt afișate. */
+function SoughtSection({p,priv,own}:{p:PublicProject;priv:ProjectBundle['priv'];own:boolean}){
+ const skills=own?priv?.sought_skills??[]:p.sought_skills_public??[];
+ const roles=own?priv?.sought_roles??[]:p.sought_roles_public??[];
+ const shown=seeksPeople(p.looking_for);
+ if(!skills.length&&!roles.length)return own&&shown?<p className="caption">Nu ai adăugat competențe sau roluri căutate. Le poți adăuga din „Editează proiectul”, pasul 6.</p>:null;
+ return <section className="panel sought-section"><h3>Echipa caută</h3>
+  {skills.length>0&&<><small className="muted">Competențe</small><div className="chips wrap static">{skills.map(s=><span className="tag" key={s}>{s}</span>)}</div></>}
+  {roles.length>0&&<><small className="muted">Roluri</small><div className="chips wrap static">{roles.map(r=><span className="tag" key={r}>{roleName(r)}</span>)}</div></>}
+  {own&&(!shown
+   ?<p className="caption"><Lock size={12}/> Păstrate doar pentru tine: nu sunt afișate public și nu apar în căutare cât timp proiectul nu caută colegi sau parteneri.</p>
+   :p.status==='draft'?<p className="caption">Devin vizibile celorlalți după publicare.</p>:null)}
+ </section>;
+}
+
 // ---------------------------------------------------------------------------
 // Pagina proiectului
 // ---------------------------------------------------------------------------
-export function ProjectPage({api,userId,id,nav,notify}:{api:ProjectsApi;userId:string;id:string;nav:(r:string)=>void;notify:(t:string)=>void}){
+export function ProjectPage({api,userId,id,nav,notify,onOwner}:{api:ProjectsApi;userId:string;id:string;nav:(r:string)=>void;notify:(t:string)=>void;onOwner?:(own:boolean)=>void}){
  const [state,setState]=useState<{status:'loading'|'ready'|'missing'|'error';bundle?:ProjectBundle;error?:ErrorInfo}>({status:'loading'});
  const [modal,setModal]=useState<null|'unpublish'|'delete'>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
- const load=async()=>{setState({status:'loading'});try{const b=await api.get(id,userId);setState(b?{status:'ready',bundle:b}:{status:'missing'})}catch(e){setState({status:'error',error:loadErrorInfo(e)})}};
+ const load=async()=>{setState({status:'loading'});try{const b=await api.get(id,userId);if(b)onOwner?.(b.project.owner_id===userId);setState(b?{status:'ready',bundle:b}:{status:'missing'})}catch(e){setState({status:'error',error:loadErrorInfo(e)})}};
  useEffect(()=>{void load()},[id]);
  const act=async(fn:()=>Promise<unknown>,ok:string,after?:()=>void)=>{if(busy)return;setBusy(true);setMessage('');try{await fn();setModal(null);notify(ok);if(after)after();else await load()}catch(e){setModal(null);const c=codeOf(e);setMessage(c==='PT409'?'Proiectul a fost modificat între timp, pe alt dispozitiv. Pagina a fost reîncărcată; verifică versiunea actuală.':projectErrorMessage(c));if(c==='PT409')await load()}finally{setBusy(false)}};
  return <ProjectPageView state={state} userId={userId} nav={nav} message={message} busy={busy} modal={modal} setModal={setModal} onRetry={()=>void load()}
@@ -220,6 +248,7 @@ export function ProjectPageView({state,userId,nav,message,busy,modal,setModal,on
    {p.status==='draft'&&<button className="text-button danger" onClick={()=>setModal('delete')} disabled={busy}>Șterge ciorna</button>}
   </div>}
   {message&&<p className="error" role="alert">{message}</p>}
+  <SoughtSection p={p} priv={b.priv} own={own}/>
   {texts.map(([k,label])=><section className="panel" key={k}><h3>{label}</h3><p>{p[k]}</p></section>)}
   {emptyTexts.length>0&&<p className="caption">Secțiuni necompletate ({emptyTexts.length}): {emptyTexts.join(' · ')}. Le poți completa din „Editează proiectul”.</p>}
   {own&&<><Section title="Date private (vizibile doar ție)"/>

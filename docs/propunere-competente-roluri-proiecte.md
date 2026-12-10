@@ -1,7 +1,9 @@
 # Propunere · Competențe și roluri căutate de proiecte
 
-Stare: **propunere, neimplementată** (10 decembrie 2026, ramura PR #2). Deciziile din secțiunea 7 au
-nevoie de acordul tău.
+Stare: **aprobată și implementată pe ramura PR #2** (10 decembrie 2026), inclusiv filtrele restrânse pe
+telefon și corecția evidențierii meniului (secțiunea 8). Detaliile implementării, ajustările față de
+propunere și pașii din browser: [etapa-5-competente-roluri.md](etapa-5-competente-roluri.md).
+Singura schimbare de formulare: insigna este „Comun cu profilul tău: …” (nu „Se potrivește cu tine: …”).
 
 Scop: un Creator — inclusiv unul fără proiect propriu — găsește proiectele la care poate contribui,
 pe baza a ceea ce știe și a rolului pe care îl vrea. Proprietarul spune clar de cine are nevoie.
