@@ -359,3 +359,41 @@ Trecute pentru „Descoperă proiecte”: vizitatorul nu poate apela funcția; p
 **Local:** `npm test` (71/71 teste unitare, 692 verificări de randare: fără `datalist`, aceeași componentă în ambele filtre, marcarea sugestiei); `npm run test:e2e` 40/40 pași la 390 px **cu atingere simulată** (Chromium, `hasTouch`/`isMobile`) și 40/40 la 1366 px. Scenarii: atingerea unei sugestii, a doua atingere, scrierea manuală (cu și fără sugestie echivalentă), combinarea cu „Potrivite cu profilul meu”, închiderea și redeschiderea panoului cu valorile păstrate, resetarea.
 
 **Neverificat:** comportamentul pe un iPhone real, care rămâne de confirmat manual pe Vercel Preview.
+
+### Etapa 5 · automat pe buildit-dev (verificat în GitHub)
+
+„Permisiuni buildit-dev”, [rularea #9 (49361471896)](https://github.com/bealov/buildit/actions/runs/49361471896), **commit testat `a36417f`** (ultimul de pe ramură; GitHub a rulat versiunea combinată cu `main`, `b8a594e`), 14 decembrie 2026 — **137 trecute, 0 eșuate, 8 omise.** Rularea anterioară, [#8 (48590914001)](https://github.com/bealov/buildit/actions/runs/48590914001), pe `e8b5c52`: 136 trecute, 0 eșuate, 9 omise.
+
+Migrarea `20261210000000_project_sought_skills.sql` este aplicată pe buildit-dev: `save_project` acceptă competențele și rolurile căutate, iar `discover_projects` întoarce câmpurile noi pentru A, B și C. Interogarea SQL de verificare din `docs/etapa-5-competente-roluri.md` nu a fost raportată separat.
+
+Trecute pentru etapa 5:
+- pe ciorna temporară a lui A: valorile se păstrează privat și sunt ascunse public cu „Investiție” bifat; cu „Colegi” bifat, copiile publice reapar fără retrimitere; valorile nepermise sunt respinse, fără modificări; scrierea directă a copiilor publice este refuzată; B și C nu citesc valorile private;
+- pentru A, B și C: competențele și rolurile căutate apar doar la proiectele care caută colegi sau parteneri;
+- pentru B: „Potrivite cu profilul meu” întoarce doar proiecte cu o competență sau un rol comun.
+
+**Omise (8) — motive**, verificate în codul scriptului (`tests/rls-remote.mjs`) și în jurnalul rulării. Verificarea este marcată „omis” când nu există date de verificat; nu înseamnă că regula a eșuat.
+
+| Verificare omisă | Motiv |
+|---|---|
+| B: nu poate crea proiecte dacă nu are rolul Creator | B are rolul Creator. Restricția este verificată prin contul C (exclusiv Investitor), unde trece. |
+| A: rezultatele sunt doar proiecte publicate | Lista „Descoperă proiecte” a lui A era goală: nu exista niciun proiect publicat al altui utilizator, vizibil lui A (deducție: proiectele publicate existente aparțin lui A). Aceeași verificare trece pentru B și C. |
+| A: maximum 50 pe pagină și paginare fără dubluri | Același motiv: lista lui A era goală. Trece pentru B și C. |
+| A: „Potrivite cu profilul meu” | Fără rezultate de verificat (lista lui A era goală). |
+| A: filtrul „Rol căutat” + potrivire | Fără rezultate de verificat. |
+| B: filtrul „Rol căutat” + potrivire | Niciun proiect publicat al altui utilizator nu caută rolul „Cofondator” (valoarea folosită de test). |
+| C: „Potrivite cu profilul meu” | C este exclusiv Investitor: fără competențe și roluri de Creator în profil sau fără nimic în comun. În aplicație, filtrul este oricum afișat doar în modul Creator. |
+| C: filtrul „Rol căutat” + potrivire | Ca la B: niciun proiect nu caută „Cofondator”. |
+
+Diferența față de #8: verificarea „B: Potrivite cu profilul meu” a trecut de la „omis” la „trecut”, deci între rulări a apărut un proiect publicat cu o competență sau un rol comun cu profilul lui B. Pentru ca toate verificările să ruleze, ar trebui să existe, pe buildit-dev, un proiect publicat de alt utilizator decât A, care caută „Colegi” sau „Parteneri” și rolul „Cofondator”. Nu am creat astfel de date automat.
+
+### Etapa 5 · verificări manuale (raportate de utilizator)
+
+- **Telefon real (Vercel Preview, cont „Maria”, Match → Proiecte):** panoul de filtre se deschide; apar câmpurile „Competență căutată” și „Rol căutat”; proiectul „test” (Deja lansat, HoReCa, Remote / Online) apare cu „1 proiect”. **Problemă găsită:** sugestiile de competență nu apăreau pe telefon (pe laptop apăreau ca listă). Cauza și corecția sunt descrise mai sus (commit `a36417f`).
+- **Laptop:** sugestiile apăreau ca listă derulantă (comportamentul vechi, înainte de corecție).
+
+**Neconfirmate manual încă** (acoperite doar local sau automat): corecția sugestiilor pe telefon real; completarea competențelor și rolurilor la pasul 6; „Echipa caută”; insigna „Comun cu profilul tău”; „Potrivite cu profilul meu” și combinațiile cu alte filtre; ascunderea la debifarea „Colegi” / „Parteneri”; panoul de filtre restrâns; evidențierea meniului.
+
+### Observații din revizia de dinaintea prezentării (14 decembrie 2026, fără modificări de cod)
+
+- La lățimea de 360–390 px (Chromium simulat), pagina „Profil și preferințe” este cu 5–30 px mai lată decât ecranul, din cauza blocului „Adaugă o poză”. La 360 px, testul automat nu poate apăsa „Salvează fotografia” în fereastra de încadrare. Restul paginilor parcurse de testele în browser nu depășesc lățimea de 390 px. Neverificat pe telefon real.
+- Celelalte constatări (listele de descoperire care nu se reîmprospătează, schimbarea modului în timpul editării, texte „în pregătire” rămase în modul Investitor) sunt în răspunsul de revizie din conversație și nu au fost încă corectate.
