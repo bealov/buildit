@@ -393,6 +393,24 @@ Diferența față de #8: verificarea „B: Potrivite cu profilul meu” a trecut
 
 **Neconfirmate manual încă** (acoperite doar local sau automat): corecția sugestiilor pe telefon real; completarea competențelor și rolurilor la pasul 6; „Echipa caută”; insigna „Comun cu profilul tău”; „Potrivite cu profilul meu” și combinațiile cu alte filtre; ascunderea la debifarea „Colegi” / „Parteneri”; panoul de filtre restrâns; evidențierea meniului.
 
+### Etapa 5 · rularea automată cea mai recentă (verificat din nou în GitHub, 15 decembrie 2026)
+
+Am reverificat lista rulărilor din GitHub: cea mai recentă rulare „Permisiuni buildit-dev” rămâne [#9 (49361471896)](https://github.com/bealov/buildit/actions/runs/49361471896) — commit `a36417f`, **137 trecute, 0 eșuate, 8 omise**, încheiată cu succes. După ea nu a mai fost rulată alta: commitul `5e57fcf` schimbă doar documentația. **Cele 8 verificări omise nu sunt considerate trecute.** Motivele sunt în tabelul de mai sus; verificările manuale de mai jos nu le înlocuiesc.
+
+### Etapa 5 · verificări manuale cu un utilizator distinct (raportate de utilizator, 15 decembrie 2026)
+
+Testare pe **telefon real**, pe Vercel Preview, cu contul real „Denisa” din mediul de test buildit-dev. Denisa este un utilizator distinct de conturile de test automat A, B și C. Confirmate:
+
+- Sunt vizibile cele trei proiecte demonstrative publicate pe buildit-dev (proiecte reale din mediul de test, nu modul Demo).
+- „Potrivite cu profilul meu” funcționează corect pentru profilul Denisei.
+- Filtrarea combinată cu o competență funcționează.
+- „Resetează filtrele” funcționează.
+- „Descoperă oameni” (descoperirea celorlalți utilizatori) funcționează.
+- Salvarea unui proiect propriu ca ciornă funcționează.
+- Sugestiile de competență funcționează pe telefon, atât în „Descoperă oameni”, cât și în „Descoperă proiecte”. Corecția din commitul `a36417f` este astfel confirmată pe un telefon real.
+
+**Neconfirmate explicit în acest raport:** completarea competențelor și rolurilor la pasul 6 și publicarea lor; secțiunea „Echipa caută” pe pagina proiectului; insigna „Comun cu profilul tău”; ascunderea valorilor la debifarea „Colegi” / „Parteneri” și reapariția lor la rebifare; restrângerea și redeschiderea panoului de filtre; evidențierea meniului de jos; filtrul „Rol căutat”. Le-am lăsat ca neconfirmate până când sunt raportate.
+
 ### Observații din revizia de dinaintea prezentării (14 decembrie 2026, fără modificări de cod)
 
 - La lățimea de 360–390 px (Chromium simulat), pagina „Profil și preferințe” este cu 5–30 px mai lată decât ecranul, din cauza blocului „Adaugă o poză”. La 360 px, testul automat nu poate apăsa „Salvează fotografia” în fereastra de încadrare. Restul paginilor parcurse de testele în browser nu depășesc lățimea de 390 px. Neverificat pe telefon real.
