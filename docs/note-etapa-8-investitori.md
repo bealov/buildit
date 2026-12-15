@@ -17,3 +17,6 @@ De lămurit la propunerea etapei 8, înainte de implementare:
 - textul de avertizare: platforma nu oferă consultanță juridică sau financiară și nu verifică
   investitorii;
 - legătura cu Match-ul pentru investitori (interesul față de un proiect), care este și el în pregătire.
+
+**Actualizare:** propunerea completă pentru etapa 8, care preia și aceste întrebări, se află în
+[propunere-etapa-8-investitori.md](propunere-etapa-8-investitori.md).
