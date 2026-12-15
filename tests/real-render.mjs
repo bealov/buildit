@@ -292,7 +292,10 @@ await build({entryPoints:['src/real/Requests.tsx'],bundle:true,platform:'node',f
  let h=rv({requests:[req()],matches:[]},'received');
  has(h,'Primite (1)','număr cereri primite');has(h,'Vrea să se alăture','tip cerere');has(h,'Aș vrea să ajut la marketing.','mesaj');has(h,'Acceptă','acceptare');has(h,'Refuză','refuz');has(h,'«Atelier verde»','proiect');lacks(h,'@','fără email în cereri');
  h=rv({requests:[req({kind:'invitatie'})],matches:[]},'received');has(h,'Te invită în proiect','invitație primită');
- h=rv({requests:[],matches:[]},'received');has(h,'Nu ai cereri primite în așteptare','primite: gol');lacks(h,'Primite (','primite: fără număr la zero');
+ h=rv({requests:[req({other_avatar_url:'https://signed/m'})],matches:[mt({other_avatar_url:'https://signed/m'})]},'received');has(h,'src="https://signed/m"','fotografie în Cereri');has(h,'aria-label="Vezi profilul lui Maria Pop"','numele deschide profilul');
+ h=rv({requests:[req()],matches:[]},'received');lacks(h,'<img','fără fotografie: inițiale');has(h,'MP','inițiale');
+ h=rv({requests:[req({status:'retrasa'})],matches:[]},'received');lacks(h,'Ultimele 30 de zile','retrasă primită: ascunsă, fără istoric gol');lacks(h,'Aș vrea să ajut','retrasă primită: fără mesaj');
+ h=rv({requests:[],matches:[]},'received');has(h,'Nu ai cereri primite în așteptare','primite: gol');lacks(h,'Ultimele 30 de zile','fără istoric gol');lacks(h,'Primite (','primite: fără număr la zero');
  h=rv({requests:[req({incoming:false,kind:'solicitare'})],matches:[]},'sent');has(h,'Retrage cererea','trimise: retragere');has(h,'Solicitare de alăturare','trimise: tip');lacks(h,'Acceptă','trimise: fără acceptare');
  h=rv({requests:[req({incoming:false,status:'refuzata',responded_at:'2026-12-12T10:00:00Z',retry_after:'2027-01-11T10:00:00Z'})],matches:[]},'sent');has(h,'Ultimele 30 de zile','istoric');has(h,'o poți trimite din nou după 11 ianuarie 2027','refuz: data retrimiterii');lacks(h,'Retrage cererea','refuzată: fără retragere');
  h=rv({requests:[req({incoming:false,status:'inchisa',close_reason:'proiect_indisponibil',project_available:false})],matches:[]},'sent');has(h,'Închisă automat: proiectul nu mai este disponibil','închidere automată');has(h,'indisponibil','proiect indisponibil');

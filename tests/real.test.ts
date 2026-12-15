@@ -624,7 +624,7 @@ test('discover projects api: sought arrays mapped from the public copies only',a
 // ---------------------------------------------------------------------------
 // Etapa 7 · Cereri de colaborare și Match
 // ---------------------------------------------------------------------------
-import {createCollabApi,pairState,pendingAsMember,incomingPending,collabErrorMessage,messageProblem,statusText,contactText,endedText,MESSAGE_MAX,type CollabRequest,type CollabMatch} from '../src/real/collab.ts';
+import {photoPath,createCollabApi,pairState,pendingAsMember,incomingPending,collabErrorMessage,messageProblem,statusText,contactText,endedText,MESSAGE_MAX,type CollabRequest,type CollabMatch} from '../src/real/collab.ts';
 
 const creq=(x:Partial<CollabRequest>={}):CollabRequest=>({id:'r',project_id:'p1',project_title:'Atelier',project_available:true,kind:'solicitare',incoming:false,other_id:'o',other_name:'Olga',other_avatar_path:null,message:'',status:'in_asteptare',close_reason:null,created_at:'2026-12-10T10:00:00Z',responded_at:null,retry_after:null,...x});
 const cmatch=(x:Partial<CollabMatch>={}):CollabMatch=>({id:'m',project_id:'p1',project_title:'Atelier',project_available:true,is_owner:false,other_id:'o',other_name:'Olga',other_avatar_path:null,via:'acceptare',first_matched_at:'2026-12-10T10:00:00Z',matched_at:'2026-12-10T10:00:00Z',ended_at:null,ended_by_me:null,retry_after:null,other_email:null,other_link:null,...x});
@@ -675,6 +675,12 @@ test('collab: counts for the badge and for the settings warning',()=>{
  assert.equal(pendingAsMember(null),0);
 });
 
+test('collab: only the person\'s own photo folder is signed',()=>{
+ assert.equal(photoPath('u1','u1/avatar.jpg'),'u1/avatar.jpg');
+ assert.equal(photoPath('u1','u2/avatar.jpg'),null);
+ assert.equal(photoPath('u1',null),null);
+});
+
 test('collab: messages and texts',()=>{
  assert.equal(messageProblem('a'.repeat(MESSAGE_MAX)),null);
  assert.equal(messageProblem('  '+'a'.repeat(MESSAGE_MAX)+'  '),null,'spațiile de la capete nu se numără');
@@ -697,4 +703,18 @@ test('collab migration: rules are enforced in the database, not only in the app'
  assert.ok(!/grant\s+(insert|update|delete)[^;]*collab_/i.test(sql),'fără scrieri directe în tabele');
  assert.ok(!/service_role/.test(sql),'fără service_role');
  assert.ok(/revoke all on function public\.send_collab_request[^;]*anon/.test(sql),'vizitatorii nu pot trimite');
+});
+
+test('collab api: photos are signed in one call, only for the person\'s own folder; failures keep initials',async()=>{
+ const asked:string[][]=[];
+ const mk=(fail=false)=>({
+  rpc:async(fn:string)=>({data:fn==='my_collab_requests'?[creq({other_id:'u1',other_avatar_path:'u1/avatar.jpg'}),creq({id:'r2',other_id:'u2',other_avatar_path:'u1/avatar.jpg'})]:[cmatch({other_id:'u1',other_avatar_path:'u1/avatar.jpg'})],error:null}),
+  storage:{from:()=>({createSignedUrls:async(paths:string[])=>{asked.push(paths);if(fail)throw new Error('x');return {data:paths.map(p=>({path:p,signedUrl:'https://signed/'+p,error:null}))}}})}
+ });
+ const d=await createCollabApi(mk() as never).load();
+ assert.deepEqual(asked[0],['u1/avatar.jpg'],'un singur apel, fără dubluri');
+ assert.equal(d.requests[0].other_avatar_url,'https://signed/u1/avatar.jpg');
+ assert.equal(d.requests[1].other_avatar_url,undefined,'fotografia din folderul altcuiva nu este folosită');
+ assert.equal(d.matches[0].other_avatar_url,'https://signed/u1/avatar.jpg');
+ const f=await createCollabApi(mk(true) as never).load();assert.equal(f.requests[0].other_avatar_url,undefined);
 });

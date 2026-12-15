@@ -62,6 +62,7 @@ select t.expect_true('funcțiile au search_path gol', $$select bool_and(proconfi
 select t.expect_true('funcțiile interne nu pot fi apelate de utilizatori', $$select bool_and(not has_function_privilege('authenticated', oid, 'execute')) from pg_proc where proname in ('collab_upsert_match', 'collab_can_join', 'collab_lock_pair', 'collab_project_changed', 'collab_profile_changed')$$);
 select t.expect_true('o singură cerere în așteptare per (proiect, persoană): index unic parțial', $$select indisunique and pg_get_expr(indpred, indrelid) like '%in_asteptare%' from pg_index where indexrelid = 'public.collab_requests_one_pending'::regclass$$);
 
+select t.expect_true('verificarea ajustării (cereri retrase doar pentru expeditor) dă 1 | true', $$select (select count(*) from pg_policies where schemaname = 'public' and tablename = 'collab_requests' and policyname = 'collab_requests_select_participant' and qual like '%retrasa%') = 1 and (select pg_get_functiondef('public.my_collab_requests()'::regprocedure) like '%<> ''retrasa''%')$$);
 select t.expect_true('interogarea de verificare din docs/etapa-7-cereri-colaborare.md dă 2 | 6 | true | true | 2 | 0', $$select row(q.*)::text = '(2,6,t,t,2,0)' from (select   (select count(*) from pg_tables where schemaname = 'public' and tablename in ('collab_requests', 'collab_matches') and rowsecurity) as tabele_cu_rls,   (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace     where n.nspname = 'public' and p.proname in ('send_collab_request', 'respond_collab_request', 'withdraw_collab_request', 'end_collab_match', 'my_collab_requests', 'my_collab_matches')) as functii,   (select bool_and(not has_function_privilege('anon', p.oid, 'execute')) from pg_proc p join pg_namespace n on n.oid = p.pronamespace     where n.nspname = 'public' and p.proname like '%collab%') as vizitatori_fara_acces,   (select bool_and(not has_table_privilege('authenticated', t, op)) from unnest(array['public.collab_requests', 'public.collab_matches']) t,     unnest(array['INSERT', 'UPDATE', 'DELETE']) op) as fara_scrieri_directe,   (select count(*) from pg_trigger where tgname in ('projects_collab_after_update', 'profiles_collab_after_update')) as triggere,   (select count(*) from public.collab_requests) + (select count(*) from public.collab_matches) as randuri) q$$);
 :asAnon
 select t.expect_error('vizitator: nu poate trimite cereri', $$select * from public.send_collab_request('d1000000-0000-4000-8000-000000000001')$$, array['42501']);
@@ -187,6 +188,12 @@ select t.expect_true('X retrage solicitarea', $$select true from public.withdraw
 select t.expect_error('a doua retragere → PT409', $$select public.withdraw_collab_request('$$ || :'rx2' || $$')$$, array['PT409']);
 :asO
 select t.expect_error('O: nu poate accepta o cerere retrasă → PT409', $$select * from public.respond_collab_request('$$ || :'rx2' || $$', true)$$, array['PT409']);
+select t.expect_rows('O (destinatar): cererea retrasă NU apare în lista lui (nici mesajul, nici istoricul)', $$select 1 from public.my_collab_requests() where id = '$$ || :'rx2' || $$'$$, 0);
+select t.expect_rows('O (destinatar): cererea retrasă NU este vizibilă nici prin citire directă (RLS)', $$select 1 from public.collab_requests where id = '$$ || :'rx2' || $$'$$, 0);
+:asX
+select t.expect_rows('X (expeditor): vede cererea retrasă, cu mesajul, ca „retrasă”', $$select 1 from public.my_collab_requests() where id = '$$ || :'rx2' || $$' and status = 'retrasa' and not incoming$$, 1);
+select t.expect_rows('X (expeditor): o vede și prin citire directă', $$select 1 from public.collab_requests where id = '$$ || :'rx2' || $$'$$, 1);
+:asO
 :asX
 select t.expect_true('X: după retragere poate trimite imediat (retragerea nu este refuz)', $$select request_status = 'in_asteptare' from public.send_collab_request('d1000000-0000-4000-8000-000000000001')$$);
 select id as rx3 from public.collab_requests where member_id = :'X' and status = 'in_asteptare' \gset

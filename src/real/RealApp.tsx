@@ -213,6 +213,14 @@ export function AccountView({user,deps,route,nav,openDemo,recovery,endRecovery,b
  useEffect(()=>{if(!collabReady)return;const fn=()=>{if(document.visibilityState==='visible')void refreshCollab()};document.addEventListener('visibilitychange',fn);return()=>document.removeEventListener('visibilitychange',fn)},[collabReady]);
  const openRequests=(tab?:CollabTab)=>{if(tab)setCollabTab(tab);setMatchView('requests');nav('match');void refreshCollab()};
  useEffect(()=>{if(route==='match/cereri'){setMatchView('requests');history.replaceState(null,'','#match');nav('match');void refreshCollab()}},[route]);
+ // Din Cereri spre un profil sau proiect: la revenire, aceeași filă (păstrată în stare) și aceeași poziție.
+ const collabReturn=React.useRef<number|null>(null);
+ const navFromRequests=(r:string)=>{collabReturn.current=window.scrollY;nav(r)};
+ useEffect(()=>{
+  if(collabReturn.current==null)return;
+  if(route==='match'&&matchView==='requests'){const y=collabReturn.current;collabReturn.current=null;requestAnimationFrame(()=>window.scrollTo(0,y))}
+  else if(!route.startsWith('people/')&&!route.startsWith('project/'))collabReturn.current=null;
+ },[route,matchView]);
  const collabCtx={api:deps.collab,refresh:refreshCollab,notify:(t:string)=>notify(t),onMatch:(m:MatchNotice)=>setMatchNotice(m)};
  const pendingCount=incomingPending(collab.data).length;
  // Profilul unei persoane: proiectele proprii (pentru „Invită în proiect”), citite la deschiderea profilului.
@@ -253,7 +261,7 @@ export function AccountView({user,deps,route,nav,openDemo,recovery,endRecovery,b
   <RolesPanel both={both} mode={mode} missing={missing} setMode={setMode} askActivate={()=>setModal('role')}/>
   <button className="settings-row" onClick={()=>openDemo('home')}>Deschide modul demo <ArrowUpRight size={18}/></button><button className="settings-row" onClick={signOut}><LogOut size={18}/> Ieși din cont</button></>;
  else if(route==='settings')body=<><Heading title="Profil și preferințe" eyebrow={mode==='investor'?'CONT INVESTITOR':'CONT CREATOR'}/><ProfileSettings user={user} account={account} api={deps.account} investor={roles.includes('investor')} creator={roles.includes('creator')} pendingJoin={pendingAsMember(collab.data)} saved={async()=>{await reload();if(isCreator)void refreshCollab();notify('Profil și preferințe salvate.');nav('profile')}} photoSaved={()=>{notify('Fotografia de profil a fost salvată.');void reload(true)}}/><RolesPanel both={both} mode={mode} missing={missing} setMode={setMode} askActivate={()=>setModal('role')}/></>;
- else if((route==='match'||route==='match/cereri')&&creatorMode)body=matchView==='requests'?<RequestsView state={collab} tab={collabTab} setTab={setCollabTab} ctx={collabCtx} nav={nav} switcher={switcher}/>:null; // afișată mai jos, păstrată între navigări
+ else if((route==='match'||route==='match/cereri')&&creatorMode)body=matchView==='requests'?<RequestsView state={collab} tab={collabTab} setTab={setCollabTab} ctx={collabCtx} nav={navFromRequests} switcher={switcher}/>:null; // afișată mai jos, păstrată între navigări
  else if(route==='explore'&&investorMode)body=null; // idem
  else if(route==='explore'&&creatorMode)body=<Empty>În modul Creator, proiectele publicate se descoperă din Match → Proiecte.<Button onClick={()=>{setMatchView('projects');nav('match')}}>Mergi la Match → Proiecte</Button></Empty>;
  else if(route==='projects'&&creatorMode)body=<MyProjects key={user.id} api={deps.projects} userId={user.id} nav={nav}/>;
@@ -262,7 +270,7 @@ export function AccountView({user,deps,route,nav,openDemo,recovery,endRecovery,b
  else if(route.startsWith('project-edit/')&&roles.includes('creator')){const [pid,step]=route.slice('project-edit/'.length).split('/');body=<ProjectEditor key={'project-edit/'+pid} api={deps.projects} userId={user.id} id={pid} nav={nav} notify={notify} startStep={step==='pas-6'?5:0}/>}
  else if(route.startsWith('project/'))body=<ProjectPage key={route} api={deps.projects} userId={user.id} id={route.slice('project/'.length)} nav={nav} notify={notify} onOwner={own=>markOwn(route.slice('project/'.length),own)} onFind={creatorMode?findCollaborators:undefined}
   collab={creatorMode?b=>b.project.owner_id===user.id?<OwnProjectRequests project={b.project} data={collab.data} nav={nav}/>:<JoinProject project={b.project} owner={b.owner?.display_name??'proprietar'} data={collab.data} wantsToJoin={!!profile?.wants_to_join} userId={user.id} ctx={collabCtx} nav={nav} profileChanged={()=>reload(true)}/>:undefined}/>;
- else if(route.startsWith('people/'))body=<PersonProfile key={route} api={deps.people} id={route.slice('people/'.length)} back={()=>nav('match')}
+ else if(route.startsWith('people/'))body=<PersonProfile key={route} api={deps.people} id={route.slice('people/'.length)} back={()=>nav('match')} backLabel={collabReturn.current!=null&&matchView==='requests'?'Înapoi la Cereri':undefined}
   actions={creatorMode?p=>p.id===user.id?null:<PersonCollab person={{id:p.id,name:p.display_name,canJoin:p.wants_to_join&&p.roles.includes('creator')}} data={collab.data} ownProjects={myProjects} preselect={peopleProject} ctx={collabCtx} nav={nav}/>:undefined}/>;
  else if(route==='projects')body=<><Heading title="Proiectele tale" eyebrow="PORTOFOLIU CREATOR"/>{roles.includes('creator')
   ?<Empty>„Proiectele mele” fac parte din modul Creator. Schimbarea modului nu modifică proiectele tale.<Button onClick={()=>setMode('creator')}>Treci în modul Creator</Button></Empty>

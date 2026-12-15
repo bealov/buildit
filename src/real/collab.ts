@@ -11,10 +11,10 @@ export const RETRY_DAYS=30;
 export type RequestKind='invitatie'|'solicitare';
 export type RequestStatus='in_asteptare'|'acceptata'|'refuzata'|'retrasa'|'inchisa';
 export type CollabRequest={id:string;project_id:string;project_title:string;project_available:boolean;kind:RequestKind;incoming:boolean;
- other_id:string;other_name:string;other_avatar_path:string|null;message:string;status:RequestStatus;close_reason:'proiect_indisponibil'|'persoana_indisponibila'|null;
+ other_id:string;other_name:string;other_avatar_path:string|null;other_avatar_url?:string;message:string;status:RequestStatus;close_reason:'proiect_indisponibil'|'persoana_indisponibila'|null;
  created_at:string;responded_at:string|null;retry_after:string|null};
 export type CollabMatch={id:string;project_id:string|null;project_title:string;project_available:boolean;is_owner:boolean;
- other_id:string;other_name:string;other_avatar_path:string|null;via:'acceptare'|'reciproc';first_matched_at:string;matched_at:string;
+ other_id:string;other_name:string;other_avatar_path:string|null;other_avatar_url?:string;via:'acceptare'|'reciproc';first_matched_at:string;matched_at:string;
  ended_at:string|null;ended_by_me:boolean|null;retry_after:string|null;other_email:string|null;other_link:string|null};
 export type SendResult={request_id:string|null;request_status:'in_asteptare'|'acceptata'|'match';match_id:string|null};
 export type RespondResult={request_status:'acceptata'|'refuzata';match_id:string|null};
@@ -31,6 +31,9 @@ export type CollabApi={
  enableJoin(userId:string):Promise<void>;
 };
 
+const AVATARS='avatars';
+/** Doar fotografia proprie a persoanei (folderul ei), ca în „Descoperă oameni”. */
+export const photoPath=(id:string,path:string|null)=>path===`${id}/avatar.jpg`?path:null;
 const first=<T>(data:unknown):T=>(Array.isArray(data)?data[0]:data) as T;
 
 export function createCollabApi(client:SupabaseClient):CollabApi{
@@ -42,7 +45,18 @@ export function createCollabApi(client:SupabaseClient):CollabApi{
   async end(match){await rpc('end_collab_match',{p_match:match})},
   async load(){
    const [requests,matches]=await Promise.all([rpc<CollabRequest[]>('my_collab_requests'),rpc<CollabMatch[]>('my_collab_matches')]);
-   return {requests:requests??[],matches:matches??[]};
+   const data={requests:requests??[],matches:matches??[]};
+   // Fotografiile: același mecanism ca în „Descoperă oameni” — URL-uri temporare, bucket privat, un singur apel.
+   const rows=[...data.requests,...data.matches];
+   const paths=[...new Set(rows.map(r=>photoPath(r.other_id,r.other_avatar_path)).filter((p):p is string=>!!p))];
+   if(paths.length){
+    try{
+     const signed=await client.storage.from(AVATARS).createSignedUrls(paths,3600);
+     const urls=new Map((signed.data??[]).filter(s=>s.signedUrl&&!s.error).map(s=>[s.path,s.signedUrl]));
+     for(const r of rows){const p=photoPath(r.other_id,r.other_avatar_path);if(p)r.other_avatar_url=urls.get(p)??undefined}
+    }catch{/* fără fotografii: rămân inițialele */}
+   }
+   return data;
   },
   async enableJoin(userId){const {error}=await client.from('profiles').update({wants_to_join:true}).eq('id',userId);if(error)throw error}
  };
@@ -116,7 +130,7 @@ export function statusText(r:CollabRequest){
   case 'in_asteptare':return 'În așteptare';
   case 'acceptata':return 'Acceptată · Match';
   case 'refuzata':return r.incoming?'Refuzată de tine':r.retry_after?`Refuzată · o poți trimite din nou după ${dateText(r.retry_after)}`:'Refuzată';
-  case 'retrasa':return r.incoming?'Retrasă de expeditor':'Retrasă de tine';
+  case 'retrasa':return 'Retrasă de tine'; // destinatarul nu mai vede cererile retrase
   case 'inchisa':return r.close_reason==='persoana_indisponibila'?'Închisă automat: persoana nu mai caută un proiect':'Închisă automat: proiectul nu mai este disponibil';
  }
 }

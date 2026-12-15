@@ -31,7 +31,7 @@ export function RequestsView({state,tab,setTab,ctx,nav,switcher}:{state:CollabSt
  const [confirm,setConfirm]=useState<null|{kind:'refuse';r:CollabRequest}|{kind:'end';m:CollabMatch}>(null);
  const d=state.data;
  const incoming=incomingPending(d),outgoing=outgoingPending(d),active=activeMatches(d),past=pastMatches(d);
- const historyIn=(d?.requests??[]).filter(r=>r.incoming&&r.status!=='in_asteptare');
+ const historyIn=(d?.requests??[]).filter(r=>r.incoming&&r.status!=='in_asteptare'&&r.status!=='retrasa'); // retrasele: doar expeditorul (și în baza de date)
  const historyOut=(d?.requests??[]).filter(r=>!r.incoming&&r.status!=='in_asteptare');
  const run=async(id:string,fn:()=>Promise<void>)=>{if(busy)return;setBusy(id);setError('');try{await fn()}catch(e){setError(collabErrorMessage(e));if(errorCode(e)==='PT409')await ctx.refresh()}finally{setBusy('');setConfirm(null)}};
  const accept=(r:CollabRequest)=>run(r.id,async()=>{const res=await ctx.api.respond(r.id,true);await ctx.refresh();if(res.request_status==='acceptata')ctx.onMatch({project:r.project_title,other:r.other_name})});
@@ -74,8 +74,8 @@ export function RequestsView({state,tab,setTab,ctx,nav,switcher}:{state:CollabSt
  </section>;
 }
 
-function Person({id,name,nav}:{id:string;name:string;nav:(r:string)=>void}){
- return <button className="request-person" onClick={()=>nav('people/'+id)}><span className="avatar"><Avatar profile={{name}}/></span><strong>{name}</strong></button>;
+function Person({id,name,photo,nav}:{id:string;name:string;photo?:string;nav:(r:string)=>void}){
+ return <button className="request-person" aria-label={`Vezi profilul lui ${name}`} onClick={()=>nav('people/'+id)}><span className="avatar"><Avatar profile={{name,photo}}/></span><strong>{name}</strong></button>;
 }
 function ProjectLink({id,title,available,nav}:{id:string|null;title:string;available:boolean;nav:(r:string)=>void}){
  return available&&id?<button className="text-button" onClick={()=>nav('project/'+id)}>«{title}»</button>:<span>«{title}»{!available&&<small> · indisponibil</small>}</span>;
@@ -83,7 +83,7 @@ function ProjectLink({id,title,available,nav}:{id:string|null;title:string;avail
 
 function RequestCard({r,nav,children}:{r:CollabRequest;nav:(r:string)=>void;children?:ReactNode}){
  return <article className="panel request-card">
-  <div className="request-head"><Person id={r.other_id} name={r.other_name} nav={nav}/><span className={'tag'+(r.status==='in_asteptare'?' intent':'')}>{kindLabel(r)}</span></div>
+  <div className="request-head"><Person id={r.other_id} name={r.other_name} photo={r.other_avatar_url} nav={nav}/><span className={'tag'+(r.status==='in_asteptare'?' intent':'')}>{kindLabel(r)}</span></div>
   <p className="caption">Proiect: <ProjectLink id={r.project_id} title={r.project_title} available={r.project_available} nav={nav}/> · {dateText(r.created_at)}</p>
   {r.message&&<blockquote className="request-message">{r.message}</blockquote>}
   {r.status!=='in_asteptare'&&<p className="caption">{statusText(r)}</p>}
@@ -99,7 +99,7 @@ function History({list,nav}:{list:CollabRequest[];nav:(r:string)=>void}){
 function MatchCard({m,nav,children}:{m:CollabMatch;nav:(r:string)=>void;children?:ReactNode}){
  const note=contactText(m);
  return <article className={'panel request-card match-card'+(m.ended_at?' ended':'')}>
-  <div className="request-head"><Person id={m.other_id} name={m.other_name} nav={nav}/><span className={'tag'+(m.ended_at?'':' green')}>{m.ended_at?'Încheiat':'Match activ'}</span></div>
+  <div className="request-head"><Person id={m.other_id} name={m.other_name} photo={m.other_avatar_url} nav={nav}/><span className={'tag'+(m.ended_at?'':' green')}>{m.ended_at?'Încheiat':'Match activ'}</span></div>
   <p className="caption">Proiect: <ProjectLink id={m.project_id} title={m.project_title} available={m.project_available} nav={nav}/> · {m.is_owner?'proiectul tău':'te alături'} · din {dateText(m.matched_at)}</p>
   {!m.ended_at&&(m.other_email||m.other_link)&&<ul className="contact-list">
    {m.other_email&&<li><Mail size={14}/> <a href={'mailto:'+m.other_email}>{m.other_email}</a></li>}

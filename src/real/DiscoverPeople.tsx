@@ -172,18 +172,18 @@ function PersonCardView({person,reason,onOpen}:{person:PersonCard;reason?:string
 }
 
 /** Profilul public al altei persoane (doar câmpuri publice). */
-export function PersonProfile({api,id,back,actions}:{api:PeopleApi;id:string;back:()=>void;actions?:(p:PublicPerson)=>ReactNode}){
+export function PersonProfile({api,id,back,backLabel,actions}:{api:PeopleApi;id:string;back:()=>void;backLabel?:string;actions?:(p:PublicPerson)=>ReactNode}){
  const [state,setState]=useState<{status:Status|'missing';person?:PublicPerson;error?:ErrorInfo}>({status:'loading'});
  const load=async()=>{setState({status:'loading'});try{const person=await api.person(id);setState(person?{status:'ready',person}:{status:'missing'})}catch(e){setState({status:'error',error:loadErrorInfo(e)})}};
  useEffect(()=>{void load()},[id]);
- return <PersonProfileView state={state} onRetry={()=>void load()} back={back} actions={actions}/>;
+ return <PersonProfileView state={state} onRetry={()=>void load()} back={back} backLabel={backLabel} actions={actions}/>;
 }
 
-export function PersonProfileView({state,onRetry,back,actions}:{state:{status:Status|'missing';person?:PublicPerson;error?:ErrorInfo};onRetry:()=>void;back:()=>void;actions?:(p:PublicPerson)=>ReactNode}){
+export function PersonProfileView({state,onRetry,back,backLabel='Înapoi la Descoperă oameni',actions}:{state:{status:Status|'missing';person?:PublicPerson;error?:ErrorInfo};onRetry:()=>void;back:()=>void;backLabel?:string;actions?:(p:PublicPerson)=>ReactNode}){
  if(state.status==='loading')return <Empty>Se încarcă profilul…</Empty>;
  if(state.status==='error')return <Empty>Profilul nu a putut fi încărcat.{state.error&&<><br/><small>{state.error.hint}</small><br/><small>Cod tehnic: {state.error.code}</small></>}<Button onClick={onRetry}>Încearcă din nou</Button></Empty>;
  const p=state.person;
- if(state.status==='missing'||!p)return <Empty>Profilul nu există sau nu mai este disponibil.<Button secondary onClick={back}>Înapoi la Descoperă oameni</Button></Empty>;
+ if(state.status==='missing'||!p)return <Empty>Profilul nu există sau nu mai este disponibil.<Button secondary onClick={back}>{backLabel}</Button></Empty>;
  const participation=participationToStored(participationFromStored({develop:p.wants_to_develop,join:p.wants_to_join,skills:p.skills,roles:p.desired_roles,hours:p.weekly_hours}));
  return <>
   <Heading eyebrow="MATCH · PROFIL PUBLIC" title={p.display_name}/>
@@ -195,6 +195,6 @@ export function PersonProfileView({state,onRetry,back,actions}:{state:{status:St
    {(p.industries||p.objectives)&&<dl className="person-facts">{p.industries&&<><dt>Industrie de interes</dt><dd>{p.industries}</dd></>}{p.objectives&&<><dt>Obiective</dt><dd>{p.objectives}</dd></>}</dl>}
   </div>
   {actions?actions(p):<p className="notice">Contactul nu este afișat. Cererile de colaborare sunt disponibile în modul Creator.</p>}
-  <Button secondary onClick={back}>Înapoi la Descoperă oameni</Button>
+  <Button secondary onClick={back}>{backLabel}</Button>
  </>;
 }

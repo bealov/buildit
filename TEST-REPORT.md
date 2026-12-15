@@ -689,3 +689,101 @@ Ghid, reguli, interogare de verificare și pași manuali:
 - Acceptarea, Match-ul, contactul și încheierea nu se testează automat pe buildit-dev (D6). Rămân
   pentru verificarea manuală.
 - Telefonul este simulat în Chromium; nu s-a testat pe un telefon real.
+
+### Etapa 7 · automat pe buildit-dev (verificat direct în GitHub, 15 decembrie 2026)
+
+Migrarea `20261220000000_collab_requests.sql` a fost aplicată de utilizator.
+
+| Rulare | Commit | Rezultat |
+|---|---|---|
+| [#12 (49550176303)](https://github.com/bealov/buildit/actions/runs/49550176303) | `d3fdef0` | 168 trecute, 0 eșuate, 12 omise |
+| [#13 (49560539015)](https://github.com/bealov/buildit/actions/runs/49560539015) | `d3fdef0` | **175 trecute, 0 eșuate, 5 omise** |
+
+În #13, toate cele 19 verificări ale etapei 7 au trecut:
+- vizitatorul este refuzat;
+- A, B și C văd doar cererile proprii;
+- nu se poate scrie direct în tabele;
+- C (Investitor) nu poate trimite cereri;
+- pe proiectul temporar: dublură, vizibilitate, permisiuni, mesaj peste 500 de caractere, retragere
+  și retrimitere, refuz cu PT423, invitație în sens opus, închidere automată;
+- **niciun Match creat**;
+- proiectul temporar și cererile lui au fost șterse.
+
+**Discrepanța din #10–#11 este lămurită.** Utilizatorul a confirmat:
+- StudyMate, Brew & Work și EcoBox au fost create toate din contul Beatrice, adică contul A;
+- PawConnect a fost publicat ulterior din contul Maria, adică contul B.
+
+Diagnosticul numeric din #12 și #13 confirmă situația:
+
+| Rulare | A: proprii | A: ale altora | B: proprii | B: ale altora | C: ale altora |
+|---|---|---|---|---|---|
+| #12 | 3 | 0 | 0 | 3 | 3 |
+| #13 | 3 | 1 | 1 | 3 | 4 |
+
+În #12, lista goală a lui A era corectă: nu exista niciun proiect publicat al altui cont. Verificarea
+nouă „Descoperă proiecte conține toate proiectele publicate ale altor utilizatori” a trecut pentru A,
+B și C în #13. Scriptul folosea conturile și criteriile corecte. Nu am modificat date.
+
+**Omise în #13 (5) — motive**, din cod și jurnal. Toate țin de date lipsă, nu de reguli neverificate:
+
+| Verificare omisă | Motiv | Acoperire |
+|---|---|---|
+| A: proiect propriu eligibil fără competențe și roluri → 0 rezultate | Toate proiectele publicate ale lui A care caută Colegi/Parteneri au valori căutate. | Local (`rls.test.sql`) |
+| B: proiect propriu eligibil fără competențe și roluri → 0 rezultate | Singurul proiect publicat al lui B (PawConnect) are valori căutate. | Local |
+| B: proiect propriu care caută doar investiție → PT404 | B nu are un proiect publicat care caută doar investiție. | Trece pentru A; local |
+| B: nu poate crea proiecte fără rolul Creator | B are rolul Creator. | Trece prin C, exclusiv Investitor |
+| C: „Potrivite cu profilul meu” | C este exclusiv Investitor, fără competențe sau roluri de Creator. Filtrul apare doar în modul Creator. | Local; trece pentru A și B |
+
+Nu recomand crearea unor proiecte doar pentru a elimina aceste omisiuni. Regulile sunt acoperite.
+
+### Etapa 7 · verificări manuale (raportate de utilizator, 15 decembrie 2026)
+
+Pe laptop și pe iPhone, pe Vercel Preview cu buildit-dev, cu conturile Beatrice și Maria. Confirmate:
+- trimiterea și acceptarea invitațiilor;
+- trimiterea solicitărilor de alăturare;
+- retragerea și retrimiterea imediată a solicitărilor;
+- crearea automată a unui Match prin interes reciproc;
+- două Match-uri între aceleași persoane, pentru proiecte diferite;
+- afișarea datelor de contact conform preferințelor fiecăruia;
+- ascunderea emailului după dezactivarea opțiunii, cu Match-ul rămas activ;
+- încheierea unei conexiuni, cu cealaltă conexiune rămasă activă;
+- ascunderea datelor de contact pentru conexiunea încheiată;
+- refuzarea unei solicitări;
+- restricția de 30 de zile după refuz și după încheierea conexiunii;
+- indicatorul numeric al cererilor primite și actualizarea listelor.
+
+**Neconfirmate explicit:**
+- activarea opțiunii „Vreau să mă alătur” din confirmarea D2;
+- închiderea automată la retragerea unui proiect;
+- avertismentul din Setări la debifarea opțiunii.
+
+### Etapa 7 · ajustări după testarea manuală (15 decembrie 2026)
+
+Cerute de utilizator și implementate:
+- cererile retrase sunt vizibile doar expeditorului, inclusiv în baza de date (migrarea
+  `20261222000000_collab_withdrawn_sender_only.sql`, **neaplicată încă**);
+- „Ultimele 30 de zile” se ascunde când istoricul este gol;
+- fotografiile de profil apar în Cereri și Match-uri;
+- numele sau fotografia deschide profilul; revenirea păstrează fila și poziția.
+
+Ghid: [docs/etapa-7-cereri-colaborare.md](docs/etapa-7-cereri-colaborare.md#ajustări-după-testarea-manuală-15-decembrie-2026).
+
+Executate și trecute — **local**:
+- `npm run test:db`: `collab.test.sql` **119/0**, cu 5 verificări noi:
+  - destinatarul nu vede cererea retrasă, nici în listă, nici prin citire directă;
+  - expeditorul o vede în ambele;
+  - interogarea de verificare dă `1 | true`.
+
+  Tot aici trec: `rls.test.sql` 277/0 și concurența 17/17, în ambele moduri.
+- `npm test`: 82 de teste unitare, inclusiv semnarea fotografiilor într-un singur apel, doar pentru
+  folderul persoanei, cu inițiale la eroare. Plus 824 de verificări de randare.
+- `npm run test:e2e` (server **simulat**), 43 de pași la 360, 390 și 1366 px. Verifică:
+  - destinatarul nu vede cererea retrasă și mesajul ei;
+  - nu apare un istoric gol;
+  - fotografia apare prin URL temporar;
+  - numele deschide profilul, iar „Înapoi la Cereri” revine pe fila Trimise, la aceeași poziție.
+- lint și build: fără erori.
+
+Pregătit pe buildit-dev: în `tests/rls-remote.mjs`, după retragere, A nu mai vede cererea (nici în
+listă, nici direct), iar B o vede. Dacă migrarea nouă nu este aplicată, verificarea eșuează cu mesajul
+„aplică migrarea 20261222000000…”.

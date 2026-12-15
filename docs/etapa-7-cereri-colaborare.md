@@ -77,6 +77,7 @@ au cel puțin o competență sau un rol în comun cu proiectul tău.”
 | Maximum 20 de cereri trimise în 24 de ore (inclusiv retrase), maximum 30 în așteptare (PT429) | `send_collab_request` |
 | Mesaj opțional ≤ 500 de caractere (22001) | funcție + constrângere pe coloană |
 | Închidere automată (fără blocare de 30 de zile) când proiectul e retras sau nu mai caută Colegi/Parteneri, ori persoana debifează „Vreau să mă alătur”. Match-urile rămân | triggere `projects_collab_after_update`, `profiles_collab_after_update` |
+| Cererea retrasă rămâne vizibilă doar expeditorului (ajustare, migrarea `20261222000000`) | RLS + `my_collab_requests` |
 | Doar destinatarul răspunde, doar expeditorul retrage; o cerere care nu mai e în așteptare → PT409 | `respond_collab_request`, `withdraw_collab_request` |
 | Cererile, mesajele și Match-urile sunt vizibile doar celor doi participanți; fără scrieri directe în tabele | RLS + granturi doar `select` |
 | Contactul (email, link) celuilalt apare doar într-un Match **activ** și doar dacă **acela** și-a dat acordul. Implicit ascuns; dispare la retragerea acordului sau la încheierea conexiunii | `my_collab_matches` |
@@ -241,3 +242,43 @@ Match-uri). Match-urile rămân în istoric și după încheiere.
     - butoanele „Acceptă” și „Refuză” sunt ușor de atins.
 
 Spune-mi ce trece și ce nu. În TEST-REPORT trec doar ce îmi confirmi.
+
+---
+
+## Ajustări după testarea manuală (15 decembrie 2026)
+
+1. **Cererile retrase sunt vizibile doar expeditorului**, cu mențiunea „Retrasă de tine”. Destinatarul
+   nu mai vede cererea, mesajul sau istoricul ei. Regula se aplică în baza de date, atât în lista din
+   aplicație, cât și la citirea directă a tabelului (RLS). Rândul rămâne în tabel, deci limita de 20 de
+   cereri trimise în 24 de ore (care include și cererile retrase) funcționează în continuare.
+   Migrare nouă: [supabase/migrations/20261222000000_collab_withdrawn_sender_only.sql](https://github.com/bealov/buildit/blob/claude/epic-brahmagupta-5n4fs3/supabase/migrations/20261222000000_collab_withdrawn_sender_only.sql).
+2. **„Ultimele 30 de zile” apare doar când există elemente vizibile.** Aplicația ascunde și ea cererile
+   retrase primite, deci istoricul nu rămâne gol nici înainte de aplicarea migrării.
+3. **Fotografiile de profil apar în Cereri și Match-uri.** Folosesc același mecanism ca „Descoperă
+   oameni”: URL-uri temporare, un singur apel, bucket privat și doar fotografia din folderul persoanei.
+   Fără fotografie (sau dacă încărcarea eșuează) rămân inițialele.
+4. **Numele sau fotografia deschide profilul.** Butonul de jos devine „Înapoi la Cereri”. La revenire
+   (prin acest buton sau prin „Înapoi”) se păstrează fila (Primite, Trimise sau Match-uri) și poziția
+   în listă.
+
+### Aplicarea ajustării pe buildit-dev
+
+În SQL Editor, rulează fișierul `20261222000000_collab_withdrawn_sender_only.sql`, după migrarea etapei 7.
+Apoi rulează verificarea (doar citire):
+
+```sql
+select
+  (select count(*) from pg_policies where schemaname = 'public' and tablename = 'collab_requests'
+     and policyname = 'collab_requests_select_participant' and qual like '%retrasa%') as regula_rls,
+  (select pg_get_functiondef('public.my_collab_requests()'::regprocedure) like '%<> ''retrasa''%') as lista_aplicatiei;
+```
+
+**Rezultat așteptat:** `1 | true`. Verificarea este testată automat în `tests/db/collab.test.sql`.
+
+Pași manuali:
+1. Maria trimite o solicitare cu un mesaj, apoi o retrage. La ea apare „Retrasă de tine”, cu mesajul.
+2. Beatrice: la Primite nu apar nici cererea, nici mesajul. Fără alte elemente în istoric, secțiunea
+   „Ultimele 30 de zile” nu apare.
+3. În Cereri, persoanele cu fotografie o au afișată; celelalte au inițialele.
+4. Derulează lista, apasă pe numele sau fotografia unei persoane, apoi pe „Înapoi la Cereri”. Revii
+   pe aceeași filă, în același loc. Verifică și pe iPhone.

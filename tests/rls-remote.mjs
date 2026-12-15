@@ -519,10 +519,15 @@ async function run(){
   if(codeOf((await A.c.rpc('withdraw_collab_request',{p_request:breq})).error)!=='42501')fail('A a putut retrage');
  });
  await Q('mesaj peste 500 de caractere respins (22001)',async()=>{const r=await B.c.rpc('send_collab_request',{p_project:cp,p_message:'a'.repeat(501)});if(codeOf(r.error)!=='22001')fail(r.error?'cod '+codeOf(r.error):'acceptat')});
- await Q('B retrage solicitarea; a doua retragere → PT409; poate trimite din nou imediat',async()=>{
+ await Q('B retrage solicitarea; a doua retragere → PT409; A nu mai vede cererea retrasă, B da; B poate trimite din nou imediat',async()=>{
   if(!breq)return 'omis';
   const w=await B.c.rpc('withdraw_collab_request',{p_request:breq});if(w.error)fail('cod '+codeOf(w.error));
   if(codeOf((await B.c.rpc('withdraw_collab_request',{p_request:breq})).error)!=='PT409')fail('a doua retragere nu a fost refuzată');
+  // Ajustarea 20261222000000: cererea retrasă rămâne doar a expeditorului.
+  const MISSING7B='destinatarul vede cererea retrasă: aplică migrarea 20261222000000_collab_withdrawn_sender_only.sql';
+  if((await A.c.rpc('my_collab_requests')).data?.some(x=>x.id===breq))fail(MISSING7B);
+  const direct=await A.c.from('collab_requests').select('id').eq('id',breq);if(direct.data?.length)fail(MISSING7B);
+  if(!(await B.c.rpc('my_collab_requests')).data?.some(x=>x.id===breq&&x.status==='retrasa'))fail('expeditorul nu mai vede cererea retrasă');
   const r=await B.c.rpc('send_collab_request',{p_project:cp});if(r.error)fail('retrimiterea a fost refuzată (cod '+codeOf(r.error)+')');breq=r.data[0].request_id;
  });
  await Q('A refuză; B NU poate retrimite aceeași solicitare 30 de zile (PT423)',async()=>{
