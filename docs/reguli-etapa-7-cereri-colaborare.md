@@ -4,6 +4,8 @@ Stare: **neimplementată**. Regulile au fost stabilite pe 15 decembrie 2026, ca 
 compatibilă cu ele. În etapa 6 nu există cereri, acceptări, mesaje, notificări și nici ceva numit
 „match realizat”.
 
+Propunerea tehnică și funcțională (15 decembrie 2026): [propunere-etapa-7-cereri-colaborare.md](propunere-etapa-7-cereri-colaborare.md).
+
 ## Reguli
 
 1. **Invitație:** Creatorul (proprietarul) poate invita o persoană într-un proiect.

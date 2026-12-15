@@ -467,10 +467,92 @@ temporară a lui A, care exista deja în script și se șterge la final.
 **Rezultatul nu este cunoscut** până la aplicarea migrării și repunerea etichetei `verifica-buildit-dev`.
 Verificările „omis” nu vor fi considerate trecute.
 
-### Manual — de făcut pe Vercel Preview (nimic raportat încă)
+### Migrarea pe buildit-dev (raportat de utilizator)
 
-Pașii exacți sunt în răspunsul de predare. Nicio verificare manuală a etapei 6 nu este marcată ca
-efectuată.
+Utilizatorul a aplicat migrarea `20261216000000_discover_people_for_project.sql` pe buildit-dev.
+Interogarea de verificare din ghid a dat rezultatul așteptat, `1 | 1 | true | true`.
+
+### Etapa 6 · automat pe buildit-dev (verificat direct în GitHub, 15 decembrie 2026)
+
+„Permisiuni buildit-dev”, [rularea #10 (49535842705)](https://github.com/bealov/buildit/actions/runs/49535842705),
+commit `5496535`, pornită la 12:04:57 UTC. Verificările au rulat între 12:06:37 și 12:06:41 UTC
+(14:06 ora României). Rezultat: **147 trecute, 0 eșuate, 11 omise**, încheiată cu succes.
+
+Trecute pentru etapa 6:
+- vizitatorul nu poate căuta după proiect;
+- A și B: un proiect inexistent este refuzat cu PT404, deci migrarea este aplicată;
+- A: căutarea după propriul proiect eligibil cu valori a întors persoane și fiecare are o competență
+  sau un rol comun, fără propriul profil și fără câmpuri nepublice;
+- A: propriul proiect care caută doar investiție este refuzat;
+- B: proiectul publicat al altcuiva (al lui A) este refuzat cu PT404;
+- ciorna temporară a lui A este refuzată (PT404), iar B nu poate căuta pentru ea.
+
+Față de #9: verificările „Rol căutat” pentru B și C au trecut acum din „omis” în „trecut”, deci
+există un proiect publicat care caută rolul „Cofondator”.
+
+**Omise (11) — motive**, verificate în cod și în jurnal. „Omis” înseamnă că lipsesc datele pentru
+acea verificare, nu că regula a trecut.
+
+| Verificare omisă | Motiv |
+|---|---|
+| B: nu poate crea proiecte dacă nu are rolul Creator | B are rolul Creator. Regula este verificată prin C, unde trece. |
+| A: rezultatele sunt doar proiecte publicate | Lista „Descoperă proiecte” a lui A era goală (vezi analiza de mai jos). |
+| A: „Potrivite cu profilul meu” | Același motiv. |
+| A: filtrul „Rol căutat” + potrivire | Același motiv. |
+| A: maximum 50 pe pagină și paginare | Același motiv. |
+| A: proiectul publicat al altcuiva este refuzat (PT404) | Același motiv: A nu vedea niciun proiect publicat al altcuiva. |
+| A: proiect propriu eligibil fără competențe și roluri → 0 rezultate | A nu are un proiect publicat care caută Colegi sau Parteneri fără valori. Regula este acoperită local. |
+| B: căutarea după un proiect propriu eligibil | B nu are proiecte publicate. |
+| B: proiect propriu eligibil fără valori | B nu are proiecte publicate. |
+| B: proiect propriu care caută doar investiție | B nu are proiecte publicate. |
+| C: „Potrivite cu profilul meu” | C este exclusiv Investitor, fără competențe și roluri de Creator. Filtrul apare oricum doar în modul Creator. |
+
+**Analiza discrepanței dintre proiectele publicate și omisiuni.** „Descoperă proiecte” arată toate
+proiectele publicate ale **altor** utilizatori. Lista goală a lui A înseamnă că, la 12:06 UTC,
+**toate proiectele publicate de pe buildit-dev aparțineau contului A**. Concluzia se sprijină pe trei
+fapte din jurnal: B și C vedeau proiecte, inclusiv unul care caută „Cofondator”; A avea un proiect
+propriu eligibil cu valori; A avea un proiect propriu care caută doar investiție.
+
+Verificările manuale implică însă două proiecte publicate, cu proprietari diferiți:
+- StudyMate, cu Denisa și Maria în rezultate, deci nu aparține nici Denisei, nici Mariei;
+- EcoBox, al Mariei.
+
+Cel puțin unul dintre ele aparține altcuiva decât A. Deci **cel puțin unul a fost publicat (sau
+republicat) după 12:06 UTC**. Alternativ, rularea a avut loc înainte de verificările manuale.
+
+Nu am acces direct la buildit-dev, deci nu pot confirma care dintre ele. Interogarea de mai jos o
+confirmă: este doar de citire și se rulează în SQL Editor. Dacă vreun `published_at` este după
+`2026-12-15 12:06:37+00`, discrepanța este explicată.
+
+```sql
+select p.title, pr.display_name as proprietar, p.status, p.published_at, p.looking_for
+from public.projects p join public.profiles pr on pr.id = p.owner_id
+where p.status = 'published' order by p.published_at;
+```
+
+O nouă rulare (scoate și repune eticheta `verifica-buildit-dev`) ar trebui să facă să treacă cele 5
+verificări ale lui A care depind de lista goală. Pentru verificările lui B ar fi nevoie de un proiect
+publicat al lui B. Nu am creat date.
+
+### Etapa 6 · verificări manuale (raportate de utilizator, 15 decembrie 2026)
+
+Pe Vercel Preview, cu buildit-dev. Confirmate:
+
+- butonul „Găsește colaboratori” din proiectul StudyMate deschide Match → Oameni cu proiectul
+  preselectat;
+- Denisa și Maria apar cu motivele de potrivire corecte („Comun cu proiectul «StudyMate»: …”);
+- filtrul „Minimum ore/săptămână” = 20 o exclude pe Denisa și o păstrează pe Maria;
+- „Resetează filtrele” le readuce pe amândouă și păstrează proiectul selectat;
+- pe telefon, selectorul de proiect rămâne vizibil cu filtrele restrânse;
+- din contul Mariei, proiectul EcoBox o găsește pe Denisa prin competența „Vânzări”.
+
+**Neconfirmate explicit:**
+- explicațiile pentru proiectele fără valori, ciornă și doar investiție;
+- proiectul retras între timp (revenire cu mesaj);
+- reîncărcarea paginii (revenire la „Toți creatorii”);
+- nota pentru proiectele neeligibile;
+- celelalte corecții mici: „Actualizează lista”, lățimea paginii de setări pe telefon, textele din
+  modul Investitor, schimbarea modului în timpul editării.
 
 ### Limite
 
