@@ -411,7 +411,69 @@ Testare pe **telefon real**, pe Vercel Preview, cu contul real „Denisa” din 
 
 **Neconfirmate explicit în acest raport:** completarea competențelor și rolurilor la pasul 6 și publicarea lor; secțiunea „Echipa caută” pe pagina proiectului; insigna „Comun cu profilul tău”; ascunderea valorilor la debifarea „Colegi” / „Parteneri” și reapariția lor la rebifare; restrângerea și redeschiderea panoului de filtre; evidențierea meniului de jos; filtrul „Rol căutat”. Le-am lăsat ca neconfirmate până când sunt raportate.
 
+### Etapa 5 · verificări manuale suplimentare (raportate de utilizator, 15 decembrie 2026)
+
+Raportate de utilizator ca efectuate în etapa 5, pe Vercel Preview, cu buildit-dev:
+
+- completarea competențelor și rolurilor căutate la pasul 6;
+- afișarea secțiunii „Echipa caută” pe pagina proiectului;
+- afișarea insignei „Comun cu profilul tău”;
+- ascunderea competențelor și rolurilor la debifarea „Colegi” / „Parteneri” și reapariția lor la rebifare.
+
+**Rămân neconfirmate explicit:** publicarea propriu-zisă a valorilor de la pasul 6 (raportul nu spune dacă proiectul a fost publicat); restrângerea și redeschiderea panoului de filtre pe telefon; evidențierea meniului de jos; filtrul „Rol căutat”.
+
 ### Observații din revizia de dinaintea prezentării (14 decembrie 2026, fără modificări de cod)
 
 - La lățimea de 360–390 px (Chromium simulat), pagina „Profil și preferințe” este cu 5–30 px mai lată decât ecranul, din cauza blocului „Adaugă o poză”. La 360 px, testul automat nu poate apăsa „Salvează fotografia” în fereastra de încadrare. Restul paginilor parcurse de testele în browser nu depășesc lățimea de 390 px. Neverificat pe telefon real.
 - Celelalte constatări (listele de descoperire care nu se reîmprospătează, schimbarea modului în timpul editării, texte „în pregătire” rămase în modul Investitor) sunt în răspunsul de revizie din conversație și nu au fost încă corectate.
+- **Actualizare 15 decembrie 2026:** toate cele patru sunt corectate în etapa 6 (vezi mai jos). Lățimea paginii este verificată acum automat în browser simulat, nu pe telefon real.
+
+## Etapa 6 · Găsește colaboratori pentru proiectul tău · 15 decembrie 2026
+
+Ghid: [docs/etapa-6-colaboratori.md](docs/etapa-6-colaboratori.md). Migrarea
+`20261216000000_discover_people_for_project.sql` **nu este aplicată** pe buildit-dev. Nu s-au modificat
+date pe buildit-dev, iar Production nu este modificat.
+
+### Executate și trecute — LOCAL (fără buildit-dev)
+
+| Verificare | Unde rulează | Rezultat |
+|---|---|---|
+| `npm run lint`, `npm run build` | local | fără erori |
+| `npm test`: teste unitare (`business` + `real`) | local, Node | 74 trecute, 0 eșuate (noi: `p_project` trimis doar cu proiect ales; proiecte eligibile; potrivirea competenței întregi și a rolului; motivul de pe card; mesajul PT404) |
+| `npm test`: randare demo | local, SSR | 63 trecute |
+| `npm test`: randare conturi reale | local, SSR, date simulate | 751 trecute (noi: selectorul și poziția lui; Creator fără proiecte neschimbat; notă pentru proiecte neeligibile; rezumat; motivul pe card; cele trei mesaje de listă goală; butonul și explicațiile de pe pagina proiectului; fără acțiuni de etapa 7; „Actualizează lista”; texte corectate în modul Investitor) |
+| `npm run test:db`: Postgres 16 local, stub Supabase, ambele moduri de expunere, migrările aplicate de două ori | local | 277 trecute, 0 eșuate în ambele moduri. Noi: interogarea de verificare din ghid; vizitator refuzat; fără proiect = comportamentul vechi; doar rol comun; competența întreagă („Grădinărit urban” ≠ „Grădinărit”); fără majuscule și diacritice; ordinea; combinații cu rol, competență și ore (necompletat ≠ 0); paginare; PT404 pentru proiect doar cu investiție, al altcuiva, inexistent, ciornă sau devenit neeligibil; proiect fără valori → 0 rânduri; nicio scriere |
+| `npm run test:e2e`: Chromium contra unui server Supabase **simulat** | local, 360, 390 (telefon simulat, atingere) și 1366 px | 42 de pași trecuți la fiecare lățime. Noi: butonul din pagina proiectului → listă preselectată; doar proiectele eligibile în selector; motivul pe card; proiect + ore; mesajul cu filtre; resetarea păstrează proiectul; profil → „Înapoi” și navigarea prin meniu păstrează selecția; proiect fără valori → pasul 6; ciornă și proiect doar cu investiție; proiect retras pe alt dispozitiv → PT404 → revenire cu explicație; reîncărcarea paginii → „Toți creatorii”; doar proiecte neeligibile → notă; schimbarea modului păstrează formularul; „Actualizează lista” aduce un profil nou; pagina de setări nu depășește 360 px cu fereastra de încadrare deschisă |
+
+Un defect găsit de testele noi și corectat înainte de commit: dacă un proiect era republicat după ce
+lista proiectelor proprii fusese încărcată, butonul „Găsește colaboratori” ducea la „Toți creatorii”.
+Lista veche era considerată definitivă. Acum un proiect lipsă din listă este declarat indisponibil
+doar după o reîncărcare proaspătă a listei.
+
+### Pregătite, încă nerulate pe buildit-dev
+
+`tests/rls-remote.mjs` are verificări noi pentru etapa 6, doar de citire. Singura scriere este ciorna
+temporară a lui A, care exista deja în script și se șterge la final.
+
+- vizitatorul nu poate căuta după proiect;
+- A și B: un proiect inexistent este refuzat cu PT404 (dacă funcția lipsește, mesajul cere migrarea);
+- un proiect propriu eligibil cu valori dă doar persoane cu ceva în comun, fără propriul profil și fără
+  câmpuri nepublice (omis dacă nu există un asemenea proiect);
+- un proiect propriu eligibil fără valori dă 0 rânduri (omis dacă nu există);
+- un proiect propriu doar cu investiție este refuzat (omis dacă nu există);
+- proiectul publicat al altcuiva este refuzat cu PT404 (omis dacă nu există);
+- ciorna temporară a lui A este refuzată, iar B nu poate căuta pentru ea.
+
+**Rezultatul nu este cunoscut** până la aplicarea migrării și repunerea etichetei `verifica-buildit-dev`.
+Verificările „omis” nu vor fi considerate trecute.
+
+### Manual — de făcut pe Vercel Preview (nimic raportat încă)
+
+Pașii exacți sunt în răspunsul de predare. Nicio verificare manuală a etapei 6 nu este marcată ca
+efectuată.
+
+### Limite
+
+- Testele în browser folosesc un server Supabase simulat, care reproduce regulile migrării. Nu
+  înlocuiesc rularea pe buildit-dev.
+- Telefonul este simulat în Chromium (atingere, 360 și 390 px). Nu s-a testat pe un telefon real.

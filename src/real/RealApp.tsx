@@ -193,6 +193,9 @@ export function AccountView({user,deps,route,nav,openDemo,recovery,endRecovery,b
  const investorMode=mode==='investor'&&roles.includes('investor');
  // Match (Creator): comutator „Oameni · Proiecte”; Descoperă (Investitor): proiecte. Listele rămân montate între navigări.
  const [matchView,setMatchView]=useState<'people'|'projects'>('people');
+ // Etapa 6: proiectul pentru care se caută colaboratori. Doar în memorie: se păstrează la navigare, nu după reîncărcarea paginii.
+ const [peopleProject,setPeopleProject]=useState<string|null>(null);
+ const findCollaborators=(id:string)=>{setPeopleProject(id);setMatchView('people');nav('match')};
  const matchSeen=React.useRef(false),projectsSeen=React.useRef(false),exploreSeen=React.useRef(false);
  if(route==='match'&&creatorMode){if(matchView==='people')matchSeen.current=true;else projectsSeen.current=true}
  if(route==='explore'&&investorMode)exploreSeen.current=true;
@@ -228,16 +231,21 @@ export function AccountView({user,deps,route,nav,openDemo,recovery,endRecovery,b
  else if(route==='explore'&&investorMode)body=null; // idem
  else if(route==='explore'&&creatorMode)body=<Empty>În modul Creator, proiectele publicate se descoperă din Match → Proiecte.<Button onClick={()=>{setMatchView('projects');nav('match')}}>Mergi la Match → Proiecte</Button></Empty>;
  else if(route==='projects'&&creatorMode)body=<MyProjects key={user.id} api={deps.projects} userId={user.id} nav={nav}/>;
- else if(route==='project-new'&&creatorMode)body=<ProjectEditor key="project-new" api={deps.projects} userId={user.id} id={null} nav={nav} notify={notify}/>;
- else if(route.startsWith('project-edit/')&&creatorMode)body=<ProjectEditor key={route} api={deps.projects} userId={user.id} id={route.slice('project-edit/'.length)} nav={nav} notify={notify}/>;
- else if(route.startsWith('project/'))body=<ProjectPage key={route} api={deps.projects} userId={user.id} id={route.slice('project/'.length)} nav={nav} notify={notify} onOwner={own=>markOwn(route.slice('project/'.length),own)}/>;
+ else if(route==='project-new'&&roles.includes('creator'))body=<ProjectEditor key="project-new" api={deps.projects} userId={user.id} id={null} nav={nav} notify={notify}/>;
+ // Editorul rămâne deschis și dacă modul se schimbă în timpul editării (modul este doar o preferință de interfață; drepturile sunt verificate în baza de date).
+ else if(route.startsWith('project-edit/')&&roles.includes('creator')){const [pid,step]=route.slice('project-edit/'.length).split('/');body=<ProjectEditor key={'project-edit/'+pid} api={deps.projects} userId={user.id} id={pid} nav={nav} notify={notify} startStep={step==='pas-6'?5:0}/>}
+ else if(route.startsWith('project/'))body=<ProjectPage key={route} api={deps.projects} userId={user.id} id={route.slice('project/'.length)} nav={nav} notify={notify} onOwner={own=>markOwn(route.slice('project/'.length),own)} onFind={creatorMode?findCollaborators:undefined}/>;
  else if(route.startsWith('people/'))body=<PersonProfile key={route} api={deps.people} id={route.slice('people/'.length)} back={()=>nav('match')}/>;
+ else if(route==='projects')body=<><Heading title="Proiectele tale" eyebrow="PORTOFOLIU CREATOR"/>{roles.includes('creator')
+  ?<Empty>„Proiectele mele” fac parte din modul Creator. Schimbarea modului nu modifică proiectele tale.<Button onClick={()=>setMode('creator')}>Treci în modul Creator</Button></Empty>
+  :<Empty>Pentru a crea și publica proiecte, activează rolul Creator pe același cont.<Button onClick={()=>setModal('role')}>Activează rolul Creator</Button></Empty>}</>;
  else body=<Unavailable route={route} openDemo={openDemo}/>;
 
  return <Shell header={header} nav={bottom}>
   {!['home','profile','projects','explore','match','market','ranking'].includes(route)&&!recovery&&<button className="back" onClick={()=>history.length>1?history.back():nav('home')}><ChevronLeft size={16}/> Înapoi</button>}
   <Notice banner={banner}/>
-  {creatorMode&&profile&&status==='ready'&&!recovery&&matchSeen.current&&<div hidden={route!=='match'||matchView!=='people'}><DiscoverPeople api={deps.people} selfId={user.id} open={id=>nav('people/'+id)} visible={route==='match'&&matchView==='people'} switcher={switcher}/></div>}
+  {creatorMode&&profile&&status==='ready'&&!recovery&&matchSeen.current&&<div hidden={route!=='match'||matchView!=='people'}><DiscoverPeople api={deps.people} selfId={user.id} open={id=>nav('people/'+id)} visible={route==='match'&&matchView==='people'} switcher={switcher}
+   ownProjects={()=>deps.projects.mine(user.id)} project={peopleProject} onProject={setPeopleProject} onEditProject={id=>nav('project-edit/'+id+'/pas-6')} onMyProjects={()=>nav('projects')}/></div>}
   {creatorMode&&profile&&status==='ready'&&!recovery&&projectsSeen.current&&<div hidden={route!=='match'||matchView!=='projects'}><DiscoverProjects api={deps.discoverProjects} selfId={user.id} role="creator" open={openOther} nav={nav} visible={route==='match'&&matchView==='projects'} switcher={switcher} profile={matchProfile}/></div>}
   {investorMode&&profile&&status==='ready'&&!recovery&&exploreSeen.current&&<div hidden={route!=='explore'}><DiscoverProjects api={deps.discoverProjects} selfId={user.id} role="investor" open={openOther} nav={nav} visible={route==='explore'}/></div>}
   {body}
@@ -260,7 +268,7 @@ function RolesPanel({both,mode,missing,setMode,askActivate}:{both:boolean;mode:R
 function ActivateRole({role,api,userId,close,done}:{role:RealRole;api:AccountApi;userId:string;close:()=>void;done:()=>Promise<void>}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const activate=async()=>{if(busy)return;setBusy(true);setError('');try{await api.activateRole(userId,role);await done()}catch(e){setError(dataErrorMessage(errCode(e)));setBusy(false)}};
- return <Modal title={`Activează rolul ${roleLabel[role]}`} onClose={close}><p>{role==='investor'?'Vei putea descoperi proiecte și cumpăra planuri din Marketplace când aceste module vor fi disponibile pentru conturile reale.':'Vei putea publica proiecte și vinde planuri în Marketplace, inclusiv fără un proiect pentru Match, când aceste module vor fi disponibile pentru conturile reale.'}</p><p className="notice">Este același cont și aceeași persoană. {role==='investor'?'Activarea nu înseamnă statut de investitor verificat.':'Rolul Investitor rămâne activ.'}</p>{error&&<p className="error" role="alert">{error}</p>}<Button onClick={activate} disabled={busy}>{busy?'Se activează…':'Activează rolul'}</Button><Button secondary onClick={close}>Renunță</Button></Modal>;
+ return <Modal title={`Activează rolul ${roleLabel[role]}`} onClose={close}><p>{role==='investor'?'Vei putea descoperi proiectele publicate. Interesul față de un proiect și Marketplace-ul vor fi disponibile pentru conturile reale într-o etapă ulterioară.':'Vei putea crea și publica proiecte și descoperi alți creatori. Marketplace-ul (inclusiv vânzarea de planuri fără un proiect pentru Match) va fi disponibil într-o etapă ulterioară.'}</p><p className="notice">Este același cont și aceeași persoană. {role==='investor'?'Activarea nu înseamnă statut de investitor verificat.':'Rolul Investitor rămâne activ.'}</p>{error&&<p className="error" role="alert">{error}</p>}<Button onClick={activate} disabled={busy}>{busy?'Se activează…':'Activează rolul'}</Button><Button secondary onClick={close}>Renunță</Button></Modal>;
 }
 
 function CompleteProfile({account,done,signOut}:{account:AccountApi;done:()=>Promise<void>;signOut:()=>void}){
@@ -301,9 +309,8 @@ function ProfileSettings({user,account,api,investor,creator,saved,photoSaved}:{u
 }
 
 const MODULES:Record<string,{title:string;eyebrow:string;text:string}>={
- projects:{title:'Proiectele tale',eyebrow:'PORTOFOLIU CREATOR',text:'Proiectele pentru conturile reale sunt în pregătire.'},
  explore:{title:'Descoperă idei',eyebrow:'EXPLOREAZĂ POSIBILITĂȚILE',text:'Explorarea proiectelor reale este în pregătire.'},
- match:{title:'Match',eyebrow:'PARTENERIATE ȘI CONEXIUNI',text:'Match-ul pentru conturile reale este în pregătire. Nu vei putea face Match cu propriile proiecte.'},
+ match:{title:'Match',eyebrow:'PARTENERIATE ȘI CONEXIUNI',text:'Match-ul pentru investitori (interesul față de un proiect) este în pregătire. Nu vei putea face Match cu propriile proiecte. Proiectele publicate le poți descoperi deja din „Descoperă”.'},
  market:{title:'Marketplace',eyebrow:'PLANURI DE AFACERI',text:'Marketplace-ul pentru conturile reale este în pregătire. Va funcționa independent de Match: Creatorii vor putea vinde planuri fără un proiect publicat, iar ambele roluri vor putea cumpăra planurile altora.'},
  ranking:{title:'Clasament',eyebrow:'CLASAMENTUL SĂPTĂMÂNII',text:'Clasamentul pentru proiectele reale este în pregătire. Scorul organic va rămâne separat de promovarea sponsorizată.'}
 };

@@ -102,11 +102,11 @@ has(pv({people:[completeP],hasMore:true,more:'error'}),'Nu am putut încărca re
  has(html(React.createElement(PersonProfileView,{state:{status:'error',error:{code:'42501',hint:'Accesul a fost refuzat'}},onRetry:noop,back:noop})),'Cod tehnic: 42501','profil eroare');}
 // Integrare în cont: Creator vs Investitor
 store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'creator'}));
-{const h=view('match',['creator']);has(h,'Descoperă oameni','Creator → Match');has(h,'Se caută persoane','Creator → Match (încărcare)');lacks(h,'Match-ul pentru conturile reale este în pregătire','Creator → Match');}
+{const h=view('match',['creator']);has(h,'Descoperă oameni','Creator → Match');has(h,'Se caută persoane','Creator → Match (încărcare)');lacks(h,'Match-ul pentru investitori (interesul față de un proiect) este în pregătire','Creator → Match');}
 {const h=view('match',['creator','investor']);has(h,'Descoperă oameni','ambele roluri, mod Creator');}
 store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'investor'}));
-{const h=view('match',['creator','investor']);has(h,'Match-ul pentru conturile reale este în pregătire','mod Investitor neschimbat');lacks(h,'Descoperă oameni','mod Investitor neschimbat');}
-{const h=view('match',['investor']);has(h,'Match-ul pentru conturile reale este în pregătire','doar Investitor neschimbat');lacks(h,'Descoperă oameni','doar Investitor');}
+{const h=view('match',['creator','investor']);has(h,'Match-ul pentru investitori (interesul față de un proiect) este în pregătire','mod Investitor neschimbat');lacks(h,'Descoperă oameni','mod Investitor neschimbat');}
+{const h=view('match',['investor']);has(h,'Match-ul pentru investitori (interesul față de un proiect) este în pregătire','doar Investitor neschimbat');lacks(h,'Descoperă oameni','doar Investitor');}
 store.delete('buildit-real-mode');
 has(view('home',['creator']),'Descoperă oameni','acasă: acces rapid în modul Creator');
 has(view('people/b',['creator']),'Se încarcă profilul','profil public în cont');
@@ -189,7 +189,8 @@ store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'creator'}));
 has(view('projects',['creator']),'Se încarcă proiectele','Creator → Proiectele mele');
 has(view('home',['creator']),'Proiectele mele','acasă: acces rapid');
 store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'investor'}));
-{const h=view('projects',['creator','investor']);has(h,'Proiectele pentru conturile reale sunt în pregătire','mod Investitor neschimbat');}
+{const h=view('projects',['creator','investor']);has(h,'„Proiectele mele” fac parte din modul Creator','mod Investitor: explicație corectă');has(h,'Treci în modul Creator','mod Investitor: comutare');lacks(h,'în pregătire','mod Investitor: fără text învechit');}
+{const h=view('projects',['investor']);has(h,'activează rolul Creator pe același cont','doar Investitor: explicație');has(h,'Activează rolul Creator','doar Investitor: activare');lacks(h,'în pregătire','doar Investitor: fără text învechit');}
 store.delete('buildit-real-mode');
 
 // ---------------------------------------------------------------------------
@@ -247,4 +248,36 @@ store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'investor'}));
 {const h=view('explore',['investor']);has(h,'Se caută proiecte','Investitor → Descoperă');lacks(h,'Explorarea proiectelor reale este în pregătire','Investitor → Descoperă');}
 {const h=view('home',['investor']);has(h,'Descoperă proiecte','acasă investitor');}
 store.delete('buildit-real-mode');
+
+// Etapa 6 · Găsește colaboratori pentru proiectul tău
+{
+ const needs={id:'p1',title:'Atelier verde',skills:['Marketing digital','Design'],roles:['cofondator']};
+ const choice=(extra={})=>({state:'ready',options:[needs,{id:'p2',title:'Cafenea',skills:[],roles:[]}],value:null,onChange:noop,onRetry:noop,onMyProjects:noop,...extra});
+ const person={id:'f',display_name:'Filip Pop',avatar_path:null,bio:'',city:'Iași',skills:['DESIGN','Programare'],desired_roles:['membru_echipa'],weekly_hours:null,wants_to_develop:false,created_at:'x'};
+ let h=pv({people:[person]});lacks(h,'Găsește oameni pentru','fără proiecte: selector ascuns');lacks(h,'Comun cu proiectul','fără proiect: fără motiv');
+ h=pv({choice:choice({state:'none'})});lacks(h,'Găsește oameni pentru','Creator fără proiecte: neschimbat');lacks(h,'publică un proiect','Creator fără proiecte: fără notă');
+ h=pv({choice:choice({state:'ineligible'})});has(h,'Pentru a găsi colaboratori, publică un proiect care caută Colegi sau Parteneri.','proiecte neeligibile: notă');has(h,'Mergi la Proiectele mele','proiecte neeligibile: link');lacks(h,'<select><option value="">Toți creatorii','proiecte neeligibile: fără selector');
+ h=pv({choice:choice()});has(h,'Găsește oameni pentru','selector');has(h,'Toți creatorii','selector: prima opțiune');has(h,'>Atelier verde</option>','selector: proiect');has(h,'Alege un proiect publicat','selector: explicație');
+ assert.ok(h.indexOf('Găsește oameni pentru')<h.indexOf('people-filters'),'selectorul este deasupra filtrelor');checks++;
+ h=pv({choice:choice({value:'p1'}),project:needs,people:[person]});
+ has(h,'Proiectul caută:','rezumat');has(h,'Marketing digital, Design · Cofondator','rezumat: valori');has(h,'cel puțin o competență sau un rol dorit comun','explicație');has(h,'nu trimite nicio cerere','explicație: fără cereri');
+ has(h,'Comun cu proiectul «Atelier verde»: DESIGN','motiv pe card');has(h,'pentru proiectul «Atelier verde»','rezumat rezultate');lacks(h,'scor','fără scor');lacks(h,'Match realizat','fără „match realizat”');
+ for(const w of NO_ACTIONS)lacks(h,w,'colaboratori: fără acțiuni de etapa 7');
+ h=pv({choice:choice({value:'p1'}),project:needs,active:true,filters:{...emptyF,role:'cofondator'}});has(h,'Nicio persoană nu se potrivește cu proiectul «Atelier verde» și, în același timp, cu filtrele alese.','gol + filtre');has(h,'Resetează filtrele','gol + filtre: resetare');
+ h=pv({choice:choice({value:'p1'}),project:needs});has(h,'Nicio persoană nu are încă o competență sau un rol dorit căutat de proiectul «Atelier verde».','gol fără filtre');has(h,'Vezi toți creatorii','gol fără filtre: toți creatorii');
+ h=pv({choice:choice({value:'p2'}),project:{id:'p2',title:'Cafenea',skills:[],roles:[]},onEditProject:noop});has(h,'Proiectul «Cafenea» nu are competențe sau roluri căutate.','proiect fără valori');has(h,'Adaugă ce caută proiectul','proiect fără valori: link');lacks(h,'Proiectul caută:','proiect fără valori: fără rezumat gol');
+ h=pv({choice:choice(),notice:'Proiectul «Atelier verde» nu mai este publicat sau nu mai caută colegi ori parteneri. Am revenit la toți creatorii.'});has(h,'Am revenit la toți creatorii','proiect devenit neeligibil: explicație');
+ h=pv({choice:choice({state:'error'})});has(h,'Proiectele tale nu au putut fi încărcate','proiecte: eroare');
+ h=pv({people:[person]});has(h,'Actualizează lista','listă: reîmprospătare');h=pv({status:'loading'});lacks(h,'Actualizează lista','în încărcare: fără reîmprospătare');
+ h=dv('creator');has(h,'Actualizează lista','proiecte: reîmprospătare');
+ // Pagina proiectului: butonul apare doar când căutarea poate da rezultate.
+ const pub=extra=>({project:proj({status:'published',looking_for:['colegi'],sought_skills_public:['Design'],sought_roles_public:[],...extra}),priv:privP,owner:ownerCard});
+ h=page(pub(),'A',{onFind:noop});has(h,'Găsește colaboratori','proiect eligibil: buton');has(h,'Nu trimite nicio cerere','proiect eligibil: explicație');
+ h=page(pub(),'A');lacks(h,'Găsește colaboratori','mod Investitor: fără buton');
+ h=page(pub(),'B',{onFind:noop});lacks(h,'Găsește colaboratori','proiectul altcuiva: fără buton');lacks(h,'ca să poți găsi colaboratori','proiectul altcuiva: fără explicații');
+ h=page(pub({sought_skills_public:[],sought_roles_public:[]}),'A',{onFind:noop});has(h,'Adaugă competențe sau roluri căutate ca să poți găsi colaboratori.','fără valori: explicație');lacks(h,'>Găsește colaboratori','fără valori: fără buton');
+ lacks(h,'Nu ai adăugat competențe sau roluri căutate','fără valori: fără mesaj dublat');
+ h=page(pub({status:'draft'}),'A',{onFind:noop});has(h,'Publică proiectul ca să poți găsi colaboratori.','ciornă: explicație');lacks(h,'>Găsește colaboratori','ciornă: fără buton');
+ h=page(pub({looking_for:['investitie'],sought_skills_public:[]}),'A',{onFind:noop});lacks(h,'colaboratori','doar investiție: nimic nou');
+}
 console.log(`${checks} verificări de randare pentru conturile reale (date simulate, fără Supabase).`);

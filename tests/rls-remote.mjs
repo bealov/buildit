@@ -204,6 +204,44 @@ async function run(){
   });
  }
 
+ // 2d. Etapa 6 · Găsește colaboratori pentru proiectul tău (discover_people cu p_project) — DOAR CITIRE
+ const fold6=v=>String(v).trim().toLocaleLowerCase('ro').replace(/[ăâ]/g,'a').replace(/î/g,'i').replace(/[șş]/g,'s').replace(/[țţ]/g,'t');
+ const MISSING6='funcția nouă lipsește: aplică migrarea 20261216000000_discover_people_for_project.sql';
+ await check('vizitator: nu poate căuta colaboratori pentru un proiect',async()=>{if(!(await anon.rpc('discover_people',{p_project:'00000000-0000-4000-8000-000000000000'})).error)fail('operațiunea a fost PERMISĂ')});
+ for(const me of [A,B]){
+  await check(`${me.label}: un proiect inexistent este refuzat cu PT404 (migrarea 20261216000000 este aplicată)`,async()=>{
+   const r=await me.c.rpc('discover_people',{p_project:'00000000-0000-4000-8000-000000000000',p_limit:5});
+   if(!r.error)fail('a răspuns fără eroare');if(codeOf(r.error)==='PGRST202')fail(MISSING6);if(codeOf(r.error)!=='PT404')fail('cod '+codeOf(r.error));
+  });
+  const own=await me.c.from('projects').select('id,title,looking_for,sought_skills_public,sought_roles_public').eq('owner_id',me.id).eq('status','published');
+  const eligible=(own.data??[]).filter(p=>p.looking_for.includes('colegi')||p.looking_for.includes('parteneri'));
+  const withNeeds=eligible.find(p=>p.sought_skills_public.length||p.sought_roles_public.length);
+  await check(`${me.label}: căutarea după un proiect propriu eligibil întoarce doar persoane cu o competență sau un rol comun`,async()=>{
+   if(own.error)fail('cod '+codeOf(own.error));if(!withNeeds)return 'omis';
+   const r=await me.c.rpc('discover_people',{p_project:withNeeds.id,p_limit:50});if(r.error)fail(codeOf(r.error)==='PGRST202'?MISSING6:'cod '+codeOf(r.error));
+   const sk=withNeeds.sought_skills_public.map(fold6),ro=withNeeds.sought_roles_public;
+   if(r.data.some(x=>x.id===me.id))fail('propriul profil apare');
+   if(r.data.some(x=>Object.keys(x).some(k=>!PUBLIC_KEYS.includes(k))))fail('un rezultat conține câmpuri nepublice');
+   if(r.data.some(x=>!(x.skills??[]).some(v=>sk.includes(fold6(v)))&&!(x.desired_roles??[]).some(v=>ro.includes(v))))fail('rezultat fără nimic în comun cu proiectul');
+   const all=await me.c.rpc('discover_people',{p_limit:50});if(all.error)fail('cod '+codeOf(all.error));
+   const allIds=ids(all);if(all.data.length<50&&r.data.some(x=>!allIds.includes(x.id)))fail('apare cineva care nu este în lista obișnuită');
+   if(!r.data.length)return 'omis';
+  });
+  await check(`${me.label}: un proiect propriu eligibil fără competențe și roluri căutate întoarce 0 rezultate, fără eroare`,async()=>{
+   const empty=eligible.find(p=>!p.sought_skills_public.length&&!p.sought_roles_public.length);if(!empty)return 'omis';
+   const r=await me.c.rpc('discover_people',{p_project:empty.id});if(r.error)fail('cod '+codeOf(r.error));if(r.data.length)fail('rezultate fără criterii');
+  });
+  await check(`${me.label}: un proiect propriu care caută doar investiție este refuzat (PT404)`,async()=>{
+   const inv=(own.data??[]).find(p=>!eligible.includes(p));if(!inv)return 'omis';
+   const r=await me.c.rpc('discover_people',{p_project:inv.id});if(codeOf(r.error)!=='PT404')fail(r.error?'cod '+codeOf(r.error):'a răspuns fără eroare');
+  });
+  await check(`${me.label}: proiectul publicat al altcuiva este refuzat cu același cod (PT404)`,async()=>{
+   const others=await me.c.rpc('discover_projects',{p_limit:50});if(others.error)fail('cod '+codeOf(others.error));
+   const pr=others.data.find(x=>x.looking_for.includes('colegi')||x.looking_for.includes('parteneri'));if(!pr)return 'omis';
+   const r=await me.c.rpc('discover_people',{p_project:pr.id});if(codeOf(r.error)!=='PT404')fail(r.error?'cod '+codeOf(r.error):'căutarea a fost PERMISĂ');
+  });
+ }
+
  // 2c. Proiecte reale — o singură ciornă TEMPORARĂ pentru contul A, identificată prin ID-ul creat
  //     în această rulare și ștearsă la final. Proiectele existente nu sunt modificate. Fără publicare.
  await check('vizitator: nu poate citi proiecte',async()=>mustBeDenied(await anon.from('projects').select('id')));
@@ -271,6 +309,12 @@ async function run(){
   if(r.error)fail('cod '+codeOf(r.error));pts=r.data[0].updated_at;
   const pub=await A.c.from('projects').select('sought_skills_public,sought_roles_public').eq('id',pid).single();if(pub.error)fail('cod '+codeOf(pub.error));
   if(JSON.stringify(pub.data.sought_skills_public)!=='["Test automat","Marketing"]'||JSON.stringify(pub.data.sought_roles_public)!=='["cofondator","team_leader"]')fail('copiile publice diferă');
+ });
+ await P('etapa 6: ciorna temporară a lui A (cu „Colegi”) NU poate fi folosită pentru a căuta colaboratori (PT404)',async()=>{
+  const r=await A.c.rpc('discover_people',{p_project:pid});if(codeOf(r.error)==='PGRST202')fail(MISSING6);if(codeOf(r.error)!=='PT404')fail(r.error?'cod '+codeOf(r.error):'căutarea a fost PERMISĂ');
+ });
+ await P('etapa 6: B NU poate căuta colaboratori pentru ciorna lui A (PT404)',async()=>{
+  const r=await B.c.rpc('discover_people',{p_project:pid});if(codeOf(r.error)!=='PT404')fail(r.error?'cod '+codeOf(r.error):'căutarea a fost PERMISĂ');
  });
  await P('competențe sau roluri căutate nepermise sunt respinse (peste 10, spații la capete, dubluri, rol necunoscut)',async()=>{
   for(const priv of [{sought_skills:Array.from({length:11},(_,i)=>'S'+i)},{sought_skills:[' Marketing']},{sought_skills:['Grădinărit','GRADINARIT']},{sought_roles:['admin']}]){

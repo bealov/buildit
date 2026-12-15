@@ -8,7 +8,7 @@ import {loadErrorInfo,passwordProblem,nameProblem,linkProblem,parseBudget,profil
 import {resolveMode,readStoredMode,writeStoredMode,clearStoredMode,readAppMode,MODE_KEY} from '../src/real/roles.ts';
 import {createAccountApi,profileUpdate,privateUpdate,formFromAccount,emptyForm,avatarPath} from '../src/real/account.ts';
 import {createAuthApi} from '../src/real/auth.ts';
-import {createPeopleApi,rpcArgs,filtersProblem,filtersActive,emptyFilters,PAGE_SIZE} from '../src/real/people.ts';
+import {createPeopleApi,rpcArgs,filtersProblem,filtersActive,emptyFilters,PAGE_SIZE,canFindPeople,projectNeeds,hasNeeds,needsText,commonWithProject,reasonText,isProjectUnavailable,unavailableNotice} from '../src/real/people.ts';
 import {DESIRED_ROLES,emptyParticipation,hoursLabel,parseHours,participationFromStored,participationToStored,skillProblem,type DesiredRole} from '../src/participation.ts';
 
 const migration=readFileSync(new URL('../supabase/migrations/20261102000000_profiles_and_roles.sql',import.meta.url),'utf8');
@@ -309,6 +309,43 @@ test('people: filters are sent without turning empty availability into zero',()=
  assert.equal(filtersActive({...emptyFilters(),includeUnknown:true}),false);
  assert.equal(filtersActive({...emptyFilters(),role:'cofondator'}),true);
  assert.match(loadErrorInfo({code:'PGRST202'}).hint,/20261121000000_discover_people/);
+});
+
+test('collaborators: p_project is sent only when a project is chosen (old calls stay identical)',()=>{
+ assert.equal('p_project' in rpcArgs(emptyFilters(),null,13),false,'fără proiect: aceiași parametri ca înainte de etapa 6');
+ assert.equal('p_project' in rpcArgs(emptyFilters(),null,13,null),false);
+ const a=rpcArgs({...emptyFilters(),role:'cofondator',minHours:'5'},{createdAt:'t',id:'u'},13,'p1');
+ assert.equal(a.p_project,'p1');assert.equal(a.p_role,'cofondator');assert.equal(a.p_min_hours,5);assert.equal(a.p_after_id,'u');
+ assert.match(loadErrorInfo({code:'PGRST202'}).hint,/20261216000000_discover_people_for_project/);
+});
+
+test('collaborators: eligible projects, needs, common skills/roles and notices',()=>{
+ const base={id:'p1',title:'  Atelier verde ',status:'published',looking_for:['colegi'],sought_skills_public:['Marketing digital','Design'],sought_roles_public:['cofondator','admin']};
+ assert.equal(canFindPeople(base),true);
+ assert.equal(canFindPeople({...base,looking_for:['parteneri']}),true);
+ assert.equal(canFindPeople({...base,status:'draft'}),false,'ciornă');
+ assert.equal(canFindPeople({...base,looking_for:['investitie']}),false,'doar investiție');
+ const n=projectNeeds(base);
+ assert.deepEqual(n,{id:'p1',title:'Atelier verde',skills:['Marketing digital','Design'],roles:['cofondator']},'roluri necunoscute eliminate, titlu fără spații');
+ assert.equal(projectNeeds({...base,title:' '}).title,'Proiect fără titlu');
+ assert.equal(hasNeeds(n),true);assert.equal(hasNeeds(projectNeeds({...base,sought_skills_public:null,sought_roles_public:[]})),false);
+ assert.equal(needsText(n),'Marketing digital, Design · Cofondator');
+ // Competența se potrivește întreagă: majusculele, diacriticele și spațiile de la capete nu contează; nu și părțile de cuvânt.
+ const c=commonWithProject({skills:[' MARKETING DIGITAL','Marketing','design','Desígn'],desired_roles:['cofondator','team_leader']},n);
+ assert.deepEqual(c,{skills:[' MARKETING DIGITAL','design'],roles:['cofondator']});
+ assert.equal(reasonText({skills:['DESIGN'],desired_roles:['cofondator']},n),'Comun cu proiectul «Atelier verde»: DESIGN · Cofondator');
+ assert.equal(reasonText({skills:['Marketing'],desired_roles:['membru_echipa']},n),null,'nimic comun → fără motiv inventat');
+ assert.equal(isProjectUnavailable({code:'PT404'}),true);assert.equal(isProjectUnavailable({code:'42501'}),false);assert.equal(isProjectUnavailable(null),false);
+ assert.match(unavailableNotice('Atelier'),/Proiectul «Atelier» nu mai este publicat sau nu mai caută colegi ori parteneri\. Am revenit la toți creatorii\./);
+ assert.match(unavailableNotice(null),/Am revenit la toți creatorii/);
+});
+
+test('people api: the chosen project is passed to the database',async()=>{
+ const {calls,client}=peopleClient([]);
+ await createPeopleApi(client as never).discover('me',emptyFilters(),null,'p9');
+ assert.equal((calls[0].args as {p_project?:string}).p_project,'p9');
+ await createPeopleApi(client as never).discover('me',emptyFilters(),null);
+ assert.equal('p_project' in (calls[1].args as object),false);
 });
 
 function peopleClient(rows:object[],opts:{profile?:object|null}={}){

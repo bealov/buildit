@@ -1,7 +1,7 @@
 // Panoul de filtre comun pentru „Descoperă oameni” și „Descoperă proiecte”.
 // Pe telefon (≤600px) se poate restrânge; selecțiile se păstrează (conținutul rămâne montat, doar ascuns).
 import {useEffect,useId,useState,type ReactNode} from 'react';
-import {ChevronDown,SlidersHorizontal} from 'lucide-react';
+import {ChevronDown,RefreshCw,SlidersHorizontal} from 'lucide-react';
 
 const NARROW='(max-width: 600px)';
 function useNarrow(){
@@ -29,4 +29,9 @@ export function FilterPanel({count,onReset,children}:{count:number;onReset:()=>v
   </div>
   <div id={id} className="filters-body" hidden={!shown}>{children}</div>
  </form>;
+}
+
+/** Reîncarcă lista cu aceleași filtre (elemente noi sau modificate între timp). Paginile deja încărcate se reiau de la început. */
+export function RefreshButton({onClick}:{onClick:()=>void}){
+ return <div className="list-refresh"><button type="button" className="text-button" onClick={onClick}><RefreshCw size={13}/> Actualizează lista</button></div>;
 }

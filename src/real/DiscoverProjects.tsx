@@ -6,7 +6,7 @@ import {Button,Heading,Section,Empty,Toggle} from '../ui';
 import {Avatar} from '../ProfilePhoto';
 import {industries} from '../model';
 import {loadErrorInfo} from './validation.ts';
-import {FilterPanel} from './FilterPanel';
+import {FilterPanel,RefreshButton} from './FilterPanel';
 import {SkillFilterInput} from './SkillFilterInput';
 import {DESIRED_ROLES,roleName,type DesiredRole} from '../participation';
 import {LOOKING_FOR,STAGES,activeFilterCount,commonWithProfile,defaultDiscoverFilters,discoverFiltersProblem,investmentLabel,locationLabel,lookingName,sameFilters,setCity,setMaxInvestment,stageName,toggleLooking,
@@ -112,6 +112,7 @@ export function ProjectsDiscoverView({role,filters,onFilters,onReset,filterError
    </>}
    {filterError&&<p className="error" role="alert">{filterError}</p>}
   </FilterPanel>
+  {status==='ready'&&<RefreshButton onClick={onRetry}/>}
   {results}
   <p className="disclaimer">Apar doar proiectele publicate ale altor utilizatori. Ciornele și datele financiare private nu sunt afișate.</p>
  </>;

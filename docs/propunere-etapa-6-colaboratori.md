@@ -1,7 +1,10 @@
 # Propunere · Etapa 6 — Găsește colaboratori pentru proiectul tău
 
-Stare: **propunere, neimplementată** (15 decembrie 2026, ramura PR #2). Deciziile din secțiunea 8 au
-nevoie de acordul tău. Nu s-a aplicat nicio migrare și nu s-au modificat date.
+Stare: **aprobată și implementată** pe ramura PR #2 (15 decembrie 2026): toate cele 10 decizii din
+secțiunea 8 și cele patru corecții din secțiunea 9. Ce s-a implementat efectiv, inclusiv ajustările
+mici, este în [etapa-6-colaboratori.md](etapa-6-colaboratori.md). Regulile pentru etapa 7 sunt în
+[reguli-etapa-7-cereri-colaborare.md](reguli-etapa-7-cereri-colaborare.md). Migrarea nu este aplicată pe
+buildit-dev.
 
 Scop: un Creator care are un proiect publicat găsește persoanele ale căror competențe sau roluri dorite
 corespund cu ce caută proiectul. Este oglinda etapei 5: acolo profilul caută proiecte, aici proiectul

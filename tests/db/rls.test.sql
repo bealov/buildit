@@ -266,7 +266,7 @@ update public.profiles set created_at = now() - interval '3 days' where id = '11
 -- Starea lui A din secțiunea 7: Creator (+Investitor), ambele intenții, Marketing + Analiză de date, cofondator + team_leader, 10 ore.
 
 select t.expect_true('discover: funcția rulează cu drepturile apelantului (SECURITY INVOKER)', $$select not prosecdef from pg_proc where proname = 'discover_people'$$);
-select t.expect_true('discover: anon nu o poate apela', $$select not has_function_privilege('anon', 'public.discover_people(text, text, integer, boolean, timestamptz, uuid, integer)', 'execute')$$);
+select t.expect_true('discover: anon nu o poate apela', $$select count(*) = 1 and bool_and(not has_function_privilege('anon', oid, 'execute')) from pg_proc where proname = 'discover_people'$$);
 select t.expect_true('discover: rezultatul nu conține câmpuri private (email, link, contact, buget)', $$select pg_get_function_result(oid) !~* '(email|link|show_|budget|investor_)' from pg_proc where proname = 'discover_people'$$);
 select t.expect_true('discover: RLS rămâne activ pe profiles și profile_roles', $$select bool_and(relrowsecurity) from pg_class where oid in ('public.profiles'::regclass, 'public.profile_roles'::regclass)$$);
 
@@ -309,7 +309,7 @@ set role authenticated;
 select set_config('request.jwt.claims', '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}', false);
 select t.expect_rows('discover(A): propriul profil este exclus', $$select 1 from public.discover_people() where id = '11111111-1111-1111-1111-111111111111'$$, 0);
 select t.expect_rows('discover(A): vede F și G', $$select 1 from public.discover_people()$$, 2);
-select t.expect_true('discover(A): funcția este doar de citire (STABLE, limbaj SQL)', $$select provolatile = 's' and prolang = (select oid from pg_language where lanname = 'sql') from pg_proc where proname = 'discover_people'$$);
+select t.expect_true('discover(A): funcția este doar de citire (STABLE: PostgreSQL refuză orice scriere din ea)', $$select provolatile = 's' and prolang in (select oid from pg_language where lanname in ('sql', 'plpgsql')) from pg_proc where proname = 'discover_people'$$);
 select t.expect_affected('discover(A): datele lui F rămân protejate la modificare (0 rânduri)', $$update public.profiles set bio = 'x' where id = '66666666-6666-6666-6666-666666666666'$$, 0);
 reset role;
 
@@ -586,6 +586,66 @@ set role authenticated;
 select set_config('request.jwt.claims', '{"sub":"99999999-9999-9999-9999-999999999999","role":"authenticated"}', false);
 select t.expect_rows('I (profil necompletat): potrivirea nu întoarce rezultate', 'select 1 from public.discover_projects(p_match_me => true)', 0);
 reset role;
+
+-- ---------------------------------------------------------------------------
+-- 12. Găsește colaboratori pentru proiectul meu (discover_people cu p_project)
+-- ---------------------------------------------------------------------------
+-- Stare: proiectul 4 (G, publicat, caută Parteneri) cere „Grădinărit” și rolul „membru_echipa”.
+-- Creatori care vor să se alăture: A (Marketing…, cofondator), F (Programare, Design, membru_echipa), G (gol).
+select t.expect_true('discover_people: o singură versiune a funcției, doar citire, cu drepturile apelantului', $$select count(*) = 1 and bool_and(not prosecdef and provolatile = 's') from pg_proc where proname = 'discover_people'$$);
+select t.expect_true('interogarea de verificare din docs/etapa-6-colaboratori.md dă 1 | 1 | true | true', $$select (select count(*) from pg_proc where proname = 'discover_people') = 1 and (select count(*) from pg_proc where proname = 'discover_people' and pg_get_function_identity_arguments(oid) like '%p_project uuid%') = 1 and (select bool_and(not has_function_privilege('anon', oid, 'execute')) from pg_proc where proname = 'discover_people') and (select bool_and(not prosecdef and provolatile = 's') from pg_proc where proname = 'discover_people')$$);
+select t.expect_true('discover_people: rezultatul nu conține câmpuri private nici cu p_project', $$select pg_get_function_result(oid) !~* '(email|link|show_|budget|investor_|sought|plan_|investment)' from pg_proc where proname = 'discover_people'$$);
+update public.profiles set skills = array['Marketing', 'Grădinărit urban'] where id = :'A';
+
+set role anon;
+select set_config('request.jwt.claims', '{"role":"anon"}', false);
+select t.expect_error('colaboratori: vizitatorul este refuzat', $$select * from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004')$$, array['42501']);
+reset role;
+
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"77777777-7777-7777-7777-777777777777","role":"authenticated"}', false);
+select t.expect_rows('G fără proiect: descoperirea obișnuită rămâne neschimbată (A și F)', 'select 1 from public.discover_people()', 2);
+select t.expect_rows('G, proiectul 4: doar F (rol comun „membru_echipa”)', $$select 1 from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004') where id = '66666666-6666-6666-6666-666666666666'$$, 1);
+select t.expect_rows('G, proiectul 4: competența se potrivește întreagă („Grădinărit urban” ≠ „Grădinărit”)', $$select 1 from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004')$$, 1);
+reset role;
+update public.profiles set skills = array['Marketing', 'GRADINARIT'] where id = :'A';
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"77777777-7777-7777-7777-777777777777","role":"authenticated"}', false);
+select t.expect_rows('G, proiectul 4: competență comună fără majuscule/diacritice („GRADINARIT”) → A și F', $$select 1 from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004')$$, 2);
+select t.expect_rows('G, proiectul 4: ordinea = cele mai noi profiluri (F, apoi A)', $$select 1 from (select id, row_number() over () as n from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004')) q where (n = 1 and id = '66666666-6666-6666-6666-666666666666') or (n = 2 and id = '11111111-1111-1111-1111-111111111111')$$, 2);
+select t.expect_rows('combinație: proiect ȘI rol „cofondator” → A', $$select 1 from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004', p_role => 'cofondator') where id = '11111111-1111-1111-1111-111111111111'$$, 1);
+select t.expect_rows('combinație: proiect ȘI competență „program” → F', $$select 1 from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004', p_skill => 'program') where id = '66666666-6666-6666-6666-666666666666'$$, 1);
+select t.expect_rows('combinație: proiect ȘI minimum 5 ore → A (orele necompletate ale lui F nu sunt 0)', $$select 1 from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004', p_min_hours => 5)$$, 1);
+select t.expect_rows('combinație: proiect ȘI minimum 5 ore, cu necompletate → A și F', $$select 1 from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004', p_min_hours => 5, p_include_unknown_hours => true)$$, 2);
+select t.expect_rows('combinație: proiect ȘI competență fără legătură → niciun rezultat', $$select 1 from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004', p_skill => 'juridic')$$, 0);
+select t.expect_rows('paginare cu proiect: o pagină de 1', $$select 1 from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004', p_limit => 1)$$, 1);
+select id as pc_id, created_at as pc_at from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004', p_limit => 1) \gset
+select t.expect_rows('paginare cu proiect: pagina următoare aduce restul, fără dubluri', $$select 1 from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004', p_after_created_at => '$$ || :'pc_at' || $$', p_after_id => '$$ || :'pc_id' || $$') where id <> '$$ || :'pc_id' || $$'$$, 1);
+select t.expect_error('G: proiect care caută doar investiție (3) → refuzat', $$select * from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000003')$$, array['PT404']);
+select t.expect_error('G: proiectul altcuiva (1, al lui F) → refuzat cu același cod', $$select * from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000001')$$, array['PT404']);
+select t.expect_error('G: proiect inexistent → refuzat cu același cod', $$select * from public.discover_people(p_project => 'a0000000-0000-4000-8000-0000000000ff')$$, array['PT404']);
+reset role;
+
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"66666666-6666-6666-6666-666666666666","role":"authenticated"}', false);
+select t.expect_error('F: propria ciornă (5) → refuzată', $$select * from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000005')$$, array['PT404']);
+select t.expect_rows('F: proiect propriu eligibil fără competențe și roluri (1) → niciun rezultat, fără eroare', $$select 1 from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000001')$$, 0);
+select t.expect_error('F: proiectul lui G (4) → refuzat', $$select * from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004')$$, array['PT404']);
+reset role;
+
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}', false);
+select t.expect_error('B (doar Investitor, fără proiecte): proiectul lui G → refuzat', $$select * from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004')$$, array['PT404']);
+reset role;
+
+-- Proiectul 4 nu mai caută Parteneri → nu mai poate fi folosit; descoperirea obișnuită rămâne.
+update public.projects set looking_for = array['investitie'] where id = 'a0000000-0000-4000-8000-000000000004';
+set role authenticated;
+select set_config('request.jwt.claims', '{"sub":"77777777-7777-7777-7777-777777777777","role":"authenticated"}', false);
+select t.expect_error('G: proiectul devenit neeligibil → refuzat', $$select * from public.discover_people(p_project => 'a0000000-0000-4000-8000-000000000004')$$, array['PT404']);
+select t.expect_rows('G: descoperirea obișnuită funcționează în continuare', 'select 1 from public.discover_people()', 2);
+reset role;
+select t.expect_rows('nicio scriere: căutările nu au modificat proiectele', $$select 1 from public.projects where id = 'a0000000-0000-4000-8000-000000000004' and title = 'Grădină urbană'$$, 1);
 
 -- ---------------------------------------------------------------------------
 -- Rezultat

@@ -1,7 +1,7 @@
 // Proiecte reale: „Proiectele mele”, formularul în 6 pași și pagina proiectului.
 // Același aspect ca formularul din demo. Fără butoane pentru acțiuni care încă nu funcționează.
 import {useEffect,useRef,useState} from 'react';
-import {Plus,ArrowUpRight,MapPin,Lock} from 'lucide-react';
+import {Plus,ArrowUpRight,MapPin,Lock,Users} from 'lucide-react';
 import {Button,Heading,Section,Empty,Modal,Toggle} from '../ui';
 import {Avatar} from '../ProfilePhoto';
 import {industries} from '../model';
@@ -69,14 +69,14 @@ export function MyProjectsView({state,tab,onTab,onRetry,nav}:{state:{status:'loa
 // ---------------------------------------------------------------------------
 type Loaded={id:string|null;updated_at:string|null;status:'draft'|'published';form:ProjectForm};
 
-export function ProjectEditor({api,userId,id,nav,notify}:{api:ProjectsApi;userId:string;id:string|null;nav:(r:string)=>void;notify:(t:string)=>void}){
+export function ProjectEditor({api,userId,id,nav,notify,startStep=0}:{api:ProjectsApi;userId:string;id:string|null;nav:(r:string)=>void;notify:(t:string)=>void;startStep?:number}){
  const [loaded,setLoaded]=useState<Loaded|null>(id?null:{id:null,updated_at:null,status:'draft',form:emptyProjectForm()});
  const [error,setError]=useState<ErrorInfo|null>(null);
  useEffect(()=>{if(!id)return;(async()=>{try{const b=await api.get(id,userId);if(!b||b.project.owner_id!==userId){setError({code:'42501',hint:'Proiectul nu există sau nu îți aparține.'});return}
   setLoaded({id:b.project.id,updated_at:b.project.updated_at,status:b.project.status,form:formFromProject(b.project,b.priv)})}catch(e){setError(loadErrorInfo(e))}})()},[id]);
  if(error)return <Empty>Proiectul nu poate fi editat.<br/><small>{error.hint}</small><br/><small>Cod tehnic: {error.code}</small><Button secondary onClick={()=>nav('projects')}>Înapoi la proiectele mele</Button></Empty>;
  if(!loaded)return <Empty>Se încarcă proiectul…</Empty>;
- return <ProjectWizard key={loaded.id??'nou'} api={api} userId={userId} initial={loaded} nav={nav} notify={notify}/>;
+ return <ProjectWizard key={loaded.id??'nou'} api={api} userId={userId} initial={loaded} nav={nav} notify={notify} startStep={startStep}/>;
 }
 
 export function ProjectWizard({api,userId,initial,nav,notify,startStep=0}:{api:ProjectsApi;userId:string;initial:Loaded;nav:(r:string)=>void;notify:(t:string)=>void;startStep?:number}){
@@ -192,11 +192,11 @@ export function ProjectWizard({api,userId,initial,nav,notify,startStep=0}:{api:P
 const LIMITS_TITLE=120;
 
 /** „Echipa caută”: ceilalți văd copiile publice; proprietarul vede valorile salvate și dacă sunt afișate. */
-function SoughtSection({p,priv,own}:{p:PublicProject;priv:ProjectBundle['priv'];own:boolean}){
+function SoughtSection({p,priv,own,finder=false}:{p:PublicProject;priv:ProjectBundle['priv'];own:boolean;finder?:boolean}){
  const skills=own?priv?.sought_skills??[]:p.sought_skills_public??[];
  const roles=own?priv?.sought_roles??[]:p.sought_roles_public??[];
  const shown=seeksPeople(p.looking_for);
- if(!skills.length&&!roles.length)return own&&shown?<p className="caption">Nu ai adăugat competențe sau roluri căutate. Le poți adăuga din „Editează proiectul”, pasul 6.</p>:null;
+ if(!skills.length&&!roles.length)return own&&shown&&!(finder&&p.status==='published')?<p className="caption">Nu ai adăugat competențe sau roluri căutate. Le poți adăuga din „Editează proiectul”, pasul 6.</p>:null;
  return <section className="panel sought-section"><h3>Echipa caută</h3>
   {skills.length>0&&<><small className="muted">Competențe</small><div className="chips wrap static">{skills.map(s=><span className="tag" key={s}>{s}</span>)}</div></>}
   {roles.length>0&&<><small className="muted">Roluri</small><div className="chips wrap static">{roles.map(r=><span className="tag" key={r}>{roleName(r)}</span>)}</div></>}
@@ -206,23 +206,32 @@ function SoughtSection({p,priv,own}:{p:PublicProject;priv:ProjectBundle['priv'];
  </section>;
 }
 
+/** „Găsește colaboratori” (etapa 6): doar pentru proprietar și doar când căutarea poate da rezultate.
+ *  Se bazează pe copiile publice, aceleași pe care le folosește căutarea din baza de date. */
+export function FindCollaborators({p,onFind,nav}:{p:PublicProject;onFind?:(id:string)=>void;nav:(r:string)=>void}){
+ if(!onFind||!seeksPeople(p.looking_for))return null; // proiect care caută doar investiție: nimic nou
+ if(p.status!=='published')return <p className="caption find-people">Publică proiectul ca să poți găsi colaboratori.</p>;
+ if(!(p.sought_skills_public??[]).length&&!(p.sought_roles_public??[]).length)return <p className="caption find-people">Adaugă competențe sau roluri căutate ca să poți găsi colaboratori. <button type="button" className="text-button" onClick={()=>nav('project-edit/'+p.id+'/pas-6')}>Editează proiectul</button></p>;
+ return <div className="find-people"><Button onClick={()=>onFind(p.id)}><Users size={17}/> Găsește colaboratori</Button><p className="caption">Arată creatorii care au cel puțin o competență sau un rol dorit comun cu proiectul. Nu trimite nicio cerere.</p></div>;
+}
+
 // ---------------------------------------------------------------------------
 // Pagina proiectului
 // ---------------------------------------------------------------------------
-export function ProjectPage({api,userId,id,nav,notify,onOwner}:{api:ProjectsApi;userId:string;id:string;nav:(r:string)=>void;notify:(t:string)=>void;onOwner?:(own:boolean)=>void}){
+export function ProjectPage({api,userId,id,nav,notify,onOwner,onFind}:{api:ProjectsApi;userId:string;id:string;nav:(r:string)=>void;notify:(t:string)=>void;onOwner?:(own:boolean)=>void;onFind?:(id:string)=>void}){
  const [state,setState]=useState<{status:'loading'|'ready'|'missing'|'error';bundle?:ProjectBundle;error?:ErrorInfo}>({status:'loading'});
  const [modal,setModal]=useState<null|'unpublish'|'delete'>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const load=async()=>{setState({status:'loading'});try{const b=await api.get(id,userId);if(b)onOwner?.(b.project.owner_id===userId);setState(b?{status:'ready',bundle:b}:{status:'missing'})}catch(e){setState({status:'error',error:loadErrorInfo(e)})}};
  useEffect(()=>{void load()},[id]);
  const act=async(fn:()=>Promise<unknown>,ok:string,after?:()=>void)=>{if(busy)return;setBusy(true);setMessage('');try{await fn();setModal(null);notify(ok);if(after)after();else await load()}catch(e){setModal(null);const c=codeOf(e);setMessage(c==='PT409'?'Proiectul a fost modificat între timp, pe alt dispozitiv. Pagina a fost reîncărcată; verifică versiunea actuală.':projectErrorMessage(c));if(c==='PT409')await load()}finally{setBusy(false)}};
- return <ProjectPageView state={state} userId={userId} nav={nav} message={message} busy={busy} modal={modal} setModal={setModal} onRetry={()=>void load()}
+ return <ProjectPageView state={state} userId={userId} nav={nav} onFind={onFind} message={message} busy={busy} modal={modal} setModal={setModal} onRetry={()=>void load()}
   onPublish={b=>{const miss=publishMissing(formFromProject(b.project,b.priv));if(miss.length){setMessage(`Pentru publicare completează: ${miss.map(m=>m.text).join(', ')}.`);return}void act(()=>api.setStatus(b.project.id,b.project.updated_at,'published').then(()=>preferProjectsTab(userId,'published')),'Proiectul a fost publicat.')}}
   onUnpublish={b=>{void act(()=>api.setStatus(b.project.id,b.project.updated_at,'draft').then(()=>preferProjectsTab(userId,'draft')),'Proiectul a fost retras din publicare și este acum o ciornă privată.')}}
   onDelete={b=>{void act(()=>api.remove(b.project.id).then(()=>preferProjectsTab(userId,'draft')),'Ciorna a fost ștearsă definitiv.',()=>nav('projects'))}}/>;
 }
 
-export function ProjectPageView({state,userId,nav,message,busy,modal,setModal,onRetry,onPublish,onUnpublish,onDelete}:{
- state:{status:'loading'|'ready'|'missing'|'error';bundle?:ProjectBundle;error?:ErrorInfo};userId:string;nav:(r:string)=>void;message:string;busy:boolean;
+export function ProjectPageView({state,userId,nav,onFind,message,busy,modal,setModal,onRetry,onPublish,onUnpublish,onDelete}:{
+ state:{status:'loading'|'ready'|'missing'|'error';bundle?:ProjectBundle;error?:ErrorInfo};userId:string;nav:(r:string)=>void;onFind?:(id:string)=>void;message:string;busy:boolean;
  modal:null|'unpublish'|'delete';setModal:(m:null|'unpublish'|'delete')=>void;onRetry:()=>void;onPublish:(b:ProjectBundle)=>void;onUnpublish:(b:ProjectBundle)=>void;onDelete:(b:ProjectBundle)=>void}){
  if(state.status==='loading')return <Empty>Se încarcă proiectul…</Empty>;
  if(state.status==='error')return <Empty>Proiectul nu a putut fi încărcat.{state.error&&<><br/><small>{state.error.hint}</small><br/><small>Cod tehnic: {state.error.code}</small></>}<Button onClick={onRetry}>Încearcă din nou</Button></Empty>;
@@ -248,7 +257,8 @@ export function ProjectPageView({state,userId,nav,message,busy,modal,setModal,on
    {p.status==='draft'&&<button className="text-button danger" onClick={()=>setModal('delete')} disabled={busy}>Șterge ciorna</button>}
   </div>}
   {message&&<p className="error" role="alert">{message}</p>}
-  <SoughtSection p={p} priv={b.priv} own={own}/>
+  <SoughtSection p={p} priv={b.priv} own={own} finder={!!onFind}/>
+  {own&&<FindCollaborators p={p} onFind={onFind} nav={nav}/>}
   {texts.map(([k,label])=><section className="panel" key={k}><h3>{label}</h3><p>{p[k]}</p></section>)}
   {emptyTexts.length>0&&<p className="caption">Secțiuni necompletate ({emptyTexts.length}): {emptyTexts.join(' · ')}. Le poți completa din „Editează proiectul”.</p>}
   {own&&<><Section title="Date private (vizibile doar ție)"/>
