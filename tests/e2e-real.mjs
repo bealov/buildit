@@ -115,6 +115,62 @@ function setProjectStatus(me,b){
  if(b.p_status==='published'&&cur.status!=='published')next.published_at=stamp();
  next.updated_at=stamp();db.projects[cur.id]=next;return {data:[{id:next.id,status:next.status,updated_at:next.updated_at}]};
 }
+
+// ---- Etapa 7 (simulare simplificată a 20261220000000_collab_requests.sql; regulile reale sunt testate în tests/db/collab.test.sql)
+db.collab_requests=[];db.collab_matches=[];
+const DAY=86400000,nowIso=()=>new Date().toISOString();
+const canJoin=id=>!!db.profiles[id]?.wants_to_join&&db.profile_roles.some(r=>r.user_id===id&&r.role==='creator');
+const isCreator=id=>db.profile_roles.some(r=>r.user_id===id&&r.role==='creator');
+const sender=q=>q.kind==='invitatie'?q.owner_id:q.member_id,recipient=q=>q.kind==='invitatie'?q.member_id:q.owner_id;
+function upsertMatch(pr,member,via,req){
+ let m=db.collab_matches.find(x=>x.project_id===pr.id&&x.member_id===member);
+ if(m)Object.assign(m,{ended_at:null,ended_by:null,matched_at:nowIso(),via,request_id:req});
+ else{m={id:'match-'+(db.collab_matches.length+1),project_id:pr.id,project_title:pr.title,owner_id:pr.owner_id,member_id:member,via,request_id:req,first_matched_at:nowIso(),matched_at:nowIso(),ended_at:null,ended_by:null};db.collab_matches.push(m)}
+ return m.id;
+}
+function collabRpc(me,fn,b){
+ if(fn==='send_collab_request'){
+  if(!isCreator(me.id))return pgErr('42501','Doar creatorii pot trimite cereri de colaborare.');
+  const msg=String(b.p_message??'').trim();if(msg.length>500)return pgErr('22001','Mesajul poate avea cel mult 500 de caractere.');
+  const pr=db.projects[b.p_project];if(!pr||pr.status!=='published'||!seeks(pr))return pgErr('PT404','Proiectul nu este disponibil pentru colaborare.');
+  let kind,member;
+  if(pr.owner_id===me.id){kind='invitatie';member=b.p_person;if(!member||member===me.id)return pgErr('22023','Alege persoana.');if(!canJoin(member))return pgErr('PT404','Persoana nu este disponibilă.')}
+  else{kind='solicitare';member=me.id;if(b.p_person&&b.p_person!==pr.owner_id)return pgErr('22023','Solicitarea se trimite proprietarului.');if(!canJoin(me.id))return pgErr('PT412','Activează „Vreau să mă alătur unui proiect” în profil.')}
+  const active=db.collab_matches.find(m=>m.project_id===pr.id&&m.member_id===member&&!m.ended_at);
+  if(active)return {data:[{request_id:null,request_status:'match',match_id:active.id}]};
+  const pend=db.collab_requests.find(q=>q.project_id===pr.id&&q.member_id===member&&q.status==='in_asteptare');
+  if(pend){if(pend.kind===kind)return {data:[{request_id:pend.id,request_status:'in_asteptare',match_id:null}]};
+   Object.assign(pend,{status:'acceptata',responded_at:nowIso()});return {data:[{request_id:pend.id,request_status:'acceptata',match_id:upsertMatch(pr,member,'reciproc',pend.id)}]}}
+  const ref=db.collab_requests.filter(q=>q.project_id===pr.id&&q.member_id===member&&q.kind===kind&&q.status==='refuzata').map(q=>Date.parse(q.responded_at)+30*DAY).sort().pop();
+  if(ref&&ref>Date.now())return pgErr('PT423','Cererea a fost refuzată. O poți trimite din nou după '+new Date(ref).toLocaleDateString('ro-RO')+'.');
+  const ended=db.collab_matches.find(m=>m.project_id===pr.id&&m.member_id===member&&m.ended_at&&m.ended_by!==me.id);
+  if(ended&&Date.parse(ended.ended_at)+30*DAY>Date.now())return pgErr('PT423','Conexiunea a fost încheiată de cealaltă persoană.');
+  if(db.collab_requests.filter(q=>sender(q)===me.id&&Date.parse(q.created_at)>Date.now()-DAY).length>=20)return pgErr('PT429','Ai atins limita de 20 de cereri trimise în 24 de ore.');
+  const q={id:'req-'+(db.collab_requests.length+1),project_id:pr.id,kind,owner_id:pr.owner_id,member_id:member,message:msg,status:'in_asteptare',close_reason:null,created_at:nowIso(),responded_at:null};
+  db.collab_requests.push(q);return {data:[{request_id:q.id,request_status:'in_asteptare',match_id:null}]};
+ }
+ if(fn==='respond_collab_request'||fn==='withdraw_collab_request'){
+  const q=db.collab_requests.find(x=>x.id===b.p_request&&[x.owner_id,x.member_id].includes(me.id));if(!q)return pgErr('PT404','Cererea nu există.');
+  if(fn==='respond_collab_request'&&recipient(q)!==me.id||fn==='withdraw_collab_request'&&sender(q)!==me.id)return pgErr('42501','Nepermis.');
+  if(q.status!=='in_asteptare')return pgErr('PT409','Cererea nu mai este în așteptare.');
+  if(fn==='withdraw_collab_request'){Object.assign(q,{status:'retrasa',responded_at:nowIso()});return {data:null}}
+  Object.assign(q,{status:b.p_accept?'acceptata':'refuzata',responded_at:nowIso()});
+  return {data:[{request_status:q.status,match_id:b.p_accept?upsertMatch(db.projects[q.project_id],q.member_id,'acceptare',q.id):null}]};
+ }
+ if(fn==='end_collab_match'){
+  const m=db.collab_matches.find(x=>x.id===b.p_match&&[x.owner_id,x.member_id].includes(me.id));if(!m)return pgErr('PT404','Conexiunea nu există.');
+  if(m.ended_at)return pgErr('PT409','Conexiunea a fost deja încheiată.');Object.assign(m,{ended_at:nowIso(),ended_by:me.id});return {data:null};
+ }
+ const other=x=>x.owner_id===me.id?x.member_id:x.owner_id,avail=pr=>!!pr&&pr.status==='published'&&seeks(pr);
+ if(fn==='my_collab_requests')return {data:db.collab_requests.filter(q=>[q.owner_id,q.member_id].includes(me.id)).map(q=>({id:q.id,project_id:q.project_id,project_title:db.projects[q.project_id]?.title??'',project_available:avail(db.projects[q.project_id]),kind:q.kind,incoming:recipient(q)===me.id,
+  other_id:other(q),other_name:db.profiles[other(q)]?.display_name??'',other_avatar_path:null,message:q.message,status:q.status,close_reason:q.close_reason,created_at:q.created_at,responded_at:q.responded_at,
+  retry_after:q.status==='refuzata'&&sender(q)===me.id?new Date(Date.parse(q.responded_at)+30*DAY).toISOString():null}))};
+ if(fn==='my_collab_matches')return {data:db.collab_matches.filter(m=>[m.owner_id,m.member_id].includes(me.id)).map(m=>{const o=other(m),pp=db.profiles_private[o]||{};return {id:m.id,project_id:m.project_id,project_title:db.projects[m.project_id]?.title??m.project_title,project_available:avail(db.projects[m.project_id]),is_owner:m.owner_id===me.id,
+  other_id:o,other_name:db.profiles[o]?.display_name??'',other_avatar_path:null,via:m.via,first_matched_at:m.first_matched_at,matched_at:m.matched_at,ended_at:m.ended_at,ended_by_me:m.ended_by?m.ended_by===me.id:null,
+  retry_after:m.ended_at&&m.ended_by!==me.id?new Date(Date.parse(m.ended_at)+30*DAY).toISOString():null,
+  other_email:!m.ended_at&&pp.show_email_after_match?Object.values(users).find(u=>u.id===o)?.email??null:null,other_link:!m.ended_at&&pp.show_link_after_match&&pp.link?pp.link:null}})};
+ return null;
+}
 const tokens=new Map(),codes=new Map(),log=[];
 const session=u=>{const t='tok-'+u.id+'-'+Math.random().toString(36).slice(2);tokens.set(t,u);return {access_token:t,token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,refresh_token:'ref-'+t,user:authUser(u)}};
 const authUser=u=>({id:u.id,aud:'authenticated',role:'authenticated',email:u.email,email_confirmed_at:'2026-11-02T10:00:00Z',app_metadata:{provider:'email'},user_metadata:{},identities:[],created_at:'2026-11-02T10:00:00Z',updated_at:'2026-11-02T10:00:00Z'});
@@ -228,6 +284,12 @@ const server=createServer(async(req,res)=>{
   if(sim.failDiscover)return send(res,503,{code:'PGRST002',message:'Service unavailable'});
   const r=discoverPeople(me,body);
   return r.error?send(res,400,r.error):send(res,200,r);
+ }
+ if(path.startsWith('/rest/v1/rpc/')&&/collab/.test(path)){
+  if(!me)return send(res,401,{code:'42501',message:'permission denied'});
+  const r=collabRpc(me,path.slice('/rest/v1/rpc/'.length),body);
+  if(!r)return send(res,404,{code:'PGRST202',message:'not found'});
+  return r.error?send(res,{PT409:409,PT404:404,'42501':403,PT429:429,PT423:423,PT412:412}[r.error.code]||400,r.error):r.data===null?send(res,204):send(res,200,r.data);
  }
  // ---- Storage
  if(path==='/storage/v1/object/sign/avatars'&&method==='POST'){
@@ -866,6 +928,88 @@ try{
   assert.equal(await page.getByLabel('Include și proiectele cu „Investiție de stabilit”').count(),0,'opțiunea a fost resetată și ascunsă');
   await page.getByLabel('Caută în titlu și descriere').fill('zzz');await page.getByText('Niciun proiect nu corespunde filtrelor').waitFor();
   for(const id of Object.keys(db.projects).filter(k=>k.startsWith('dp-'))){delete db.projects[id];delete db.project_private[id]}
+ });
+ await step('Cereri de colaborare (etapa 7): invitație cu proiect preselectat, retragere, acceptare → Match, contact doar cu acord, încheiere; alăturare cu activarea opțiunii; refuz și 30 de zile; Match reciproc pe același rând; insigna',async()=>{
+  const C=users.C.id,dlg=()=>page.locator('dialog[open]');
+  const logout=async()=>{await page.getByRole('button',{name:/Cont real · /}).click();await page.getByRole('button',{name:'Ieși din cont'}).click();await page.getByText('Te-ai deconectat.').waitFor()};
+  const toCreator=async()=>{await page.getByRole('button',{name:/Cont real · /}).click();const t=page.getByRole('tab',{name:'Mod Creator'});if(await t.count())await t.click();else await dlg().getByRole('button',{name:'Închide'}).click()};
+  const matchNav=()=>page.locator('.bottom-nav button',{hasText:'Match'});
+  const noOverflow=async label=>{const w=await page.evaluate(()=>document.documentElement.scrollWidth);assert.ok(w<=Number(process.env.E2E_WIDTH||390)+1,`${label}: lățime ${w}`)};
+  db.profiles[C].wants_to_join=true;db.profiles_private[C]??={id:C,link:'',show_email_after_match:false,show_link_after_match:false,investor_min_budget:null,investor_max_budget:null,investor_stage:''};
+  seedP('cr-1',users.A.id,'published',{title:'Atelier digital',looking_for:['colegi'],sought_skills:['Programare']});
+  seedP('cr-2',users.A.id,'published',{title:'Grădina urbană',looking_for:['parteneri'],sought_skills:['Design']});
+  await page.goto(ORIGIN+'/#home');await page.getByRole('heading',{name:/Bună, /}).waitFor();
+  if(!(await text()).includes('Bună, Ana')){await logout();await login(users.A);await page.getByRole('heading',{name:/Bună, Ana/}).waitFor()}
+  await toCreator();
+  // A: din „Găsește colaboratori” → profilul Corei → invitație cu proiectul preselectat
+  await page.evaluate(()=>{location.hash='project/cr-1'});await page.getByRole('heading',{name:'Atelier digital'}).waitFor();
+  await press(page.getByRole('button',{name:'Găsește colaboratori'}));
+  await cards().filter({hasText:'Cora Pop'}).getByRole('button',{name:'Vezi profilul'}).click();
+  await page.getByRole('heading',{name:'Cora Pop',level:2}).waitFor();
+  assert.ok(!(await text()).includes('cora@test.invalid'),'fără contact înainte de Match');
+  await page.getByRole('button',{name:'Invită în proiect'}).click();
+  assert.equal(await dlg().getByLabel('Proiect').inputValue(),'cr-1','proiectul din „Găsește colaboratori” este preselectat');
+  assert.deepEqual((await dlg().locator('option').allInnerTexts()).sort(),['Atelier digital','Grădina urbană'],'doar proiecte proprii publicate care caută oameni');
+  await dlg().getByLabel('Mesaj (opțional)').fill('Ai vrea să lucrăm împreună?');await dlg().getByText('27/500').waitFor();
+  await noOverflow('fereastra de invitație');await shot('15-invitatie');
+  await dlg().getByRole('button',{name:'Trimite invitația'}).click();
+  await page.getByText('Invitația pentru «Atelier digital» a fost trimisă.').waitFor();await page.getByText('cerere trimisă, în așteptare').waitFor();
+  assert.equal(db.collab_requests.length,1);assert.equal(db.collab_requests[0].message,'Ai vrea să lucrăm împreună?');
+  // Trimise → retragere (nu blochează retrimiterea)
+  await page.getByRole('button',{name:'Vezi cererile'}).click();await page.getByRole('tab',{name:/^Trimise/}).click();
+  await page.getByText('Ai vrea să lucrăm împreună?').waitFor();await page.getByRole('button',{name:'Retrage cererea'}).click();
+  await page.getByText('Cererea a fost retrasă.').waitFor();await page.getByText('Retrasă de tine').waitFor();
+  await page.evaluate(id=>{location.hash='people/'+id},C);await page.getByRole('button',{name:'Invită în proiect'}).click();
+  await dlg().getByRole('button',{name:'Trimite invitația'}).click();await page.getByText('Invitația pentru «Atelier digital» a fost trimisă.').waitFor();
+  // C: insigna, Primite → Acceptă → Match
+  await logout();await login(users.C);await page.getByRole('heading',{name:/Bună, Cora/}).waitFor();await toCreator();
+  await page.locator('.bottom-nav .count-badge').getByText('1').waitFor();
+  await press(matchNav());await page.getByRole('tab',{name:/^Cereri/}).click();
+  await page.getByRole('tab',{name:'Primite (1)'}).waitFor();await page.getByText('Te invită în proiect').first().waitFor();await page.getByText('Retrasă de expeditor').waitFor();
+  await noOverflow('cereri primite');await shot('16-cereri-primite');
+  await page.getByRole('button',{name:'Acceptă'}).click();
+  await dlg().getByText('Match realizat!').waitFor();await shot('17-match');await dlg().getByRole('button',{name:'Vezi Match-urile'}).click();
+  await page.getByText('Match activ',{exact:true}).waitFor();await page.getByText('Ana Pop nu a ales să își afișeze datele de contact după Match.').waitFor();
+  assert.equal(await page.locator('.bottom-nav .count-badge').count(),0,'insigna dispare după răspuns');
+  // Contact doar cu acordul celuilalt; încheierea conexiunii îl ascunde
+  db.profiles_private[users.A.id].show_email_after_match=true;
+  await page.getByRole('button',{name:'Actualizează lista'}).click();await page.getByText('ana@test.invalid').waitFor();
+  await page.getByRole('button',{name:'Încheie conexiunea'}).click();await dlg().getByText('după 30 de zile').waitFor();
+  await dlg().getByRole('button',{name:'Încheie conexiunea'}).click();await page.getByText('Conexiunea a fost încheiată.').waitFor();
+  await page.getByText(/Încheiată de tine/).waitFor();assert.ok(!(await text()).includes('ana@test.invalid'),'contactul dispare după încheiere');
+  db.profiles_private[users.A.id].show_email_after_match=false;
+  // D2: fără „Vreau să mă alătur” → confirmare explicită, apoi solicitare
+  db.profiles[C].wants_to_join=false;await page.reload();await page.getByRole('button',{name:/Cont real · Cora/}).waitFor();
+  await page.evaluate(()=>{location.hash='project/cr-2'});await page.getByRole('heading',{name:'Grădina urbană'}).waitFor();
+  await page.getByRole('button',{name:'Vreau să mă alătur'}).click();
+  await dlg().getByText('profilul tău public va apărea în „Descoperă oameni”',{exact:false}).waitFor();
+  await dlg().getByRole('button',{name:'Activează și continuă'}).click();
+  await dlg().getByText('Te alături proiectului «Grădina urbană»?').waitFor();assert.equal(db.profiles[C].wants_to_join,true,'opțiunea a fost activată');
+  await dlg().getByLabel('Mesaj (opțional)').fill('Mă pricep la design.');await dlg().getByRole('button',{name:'Trimite solicitarea'}).click();
+  await page.getByText('Solicitarea pentru «Grădina urbană» a fost trimisă.').waitFor();await page.getByText('Ai trimis o solicitare').waitFor();
+  // Cine a încheiat conexiunea poate cere din nou imediat
+  await page.evaluate(()=>{location.hash='project/cr-1'});await page.getByRole('heading',{name:'Atelier digital'}).waitFor();
+  await page.getByRole('button',{name:'Vreau să mă alătur'}).click();await dlg().getByRole('button',{name:'Trimite solicitarea'}).click();
+  await page.getByText('Solicitarea pentru «Atelier digital» a fost trimisă.').waitFor();
+  // A: insigna 2, sumarul pe proiectul propriu, refuz cu 30 de zile, invitație reciprocă → Match pe același rând
+  await logout();await login(users.A);await page.getByRole('heading',{name:/Bună, Ana/}).waitFor();await toCreator();
+  await page.locator('.bottom-nav .count-badge').getByText('2').waitFor();
+  await page.evaluate(()=>{location.hash='project/cr-2'});await page.getByText('1 cerere primită în așteptare').waitFor();
+  await page.getByRole('button',{name:'Vezi cererile'}).click();await page.getByRole('tab',{name:'Primite (2)'}).waitFor();
+  await page.locator('.request-card',{hasText:'Grădina urbană'}).getByRole('button',{name:'Refuză'}).click();
+  await dlg().getByText('timp de 30 de zile').waitFor();await dlg().getByRole('button',{name:'Refuză cererea'}).click();
+  await page.getByText('Cererea a fost refuzată.').waitFor();
+  await page.evaluate(id=>{location.hash='people/'+id},C);await page.getByRole('button',{name:'Invită în proiect'}).click();
+  await dlg().getByLabel('Proiect').selectOption('cr-1');await dlg().getByText('Invitația va crea imediat un Match.').waitFor();
+  await dlg().getByRole('button',{name:'Invită și fă Match'}).click();await dlg().getByText('Match realizat!').waitFor();await dlg().getByRole('button',{name:'Închide'}).first().click();
+  assert.equal(db.collab_matches.length,1,'reactivarea folosește același rând (statistici fără dubluri)');
+  assert.equal(db.collab_matches[0].ended_at,null);assert.equal(db.collab_matches[0].via,'reciproc');
+  // C: proiectul refuzat arată data de la care poate retrimite
+  await logout();await login(users.C);await page.getByRole('heading',{name:/Bună, Cora/}).waitFor();
+  await page.evaluate(()=>{location.hash='project/cr-2'});await page.getByText('Poți trimite o solicitare nouă după',{exact:false}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Vreau să mă alătur'}).count(),0);
+  await logout();await login(users.A);await page.getByRole('heading',{name:/Bună, Ana/}).waitFor();
+  for(const id of ['cr-1','cr-2']){delete db.projects[id];delete db.project_private[id]}db.collab_requests.length=0;db.collab_matches.length=0;
  });
  await step('link expirat: mesaj clar, fără rută stricată',async()=>{
   await page.goto(`${ORIGIN}/?error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid#home`);

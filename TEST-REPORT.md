@@ -559,3 +559,133 @@ Pe Vercel Preview, cu buildit-dev. Confirmate:
 - Testele în browser folosesc un server Supabase simulat, care reproduce regulile migrării. Nu
   înlocuiesc rularea pe buildit-dev.
 - Telefonul este simulat în Chromium (atingere, 360 și 390 px). Nu s-a testat pe un telefon real.
+
+### Etapa 6 · rularea #11 și discrepanța „Descoperă proiecte” (verificat direct în GitHub, 15 decembrie 2026)
+
+[Rularea #11 (49544038043)](https://github.com/bealov/buildit/actions/runs/49544038043), commit `a22ee0d`,
+pornită la 12:50:42 UTC: **147 trecute, 0 eșuate, 11 omise**, aceleași 11 verificări ca la #10.
+
+Raportat de utilizator:
+- EcoBox era publicat înainte de ambele rulări;
+- „Găsește colaboratori” funcționează din contul Mariei.
+
+**Ipoteza din analiza #10 („un proiect a fost publicat după rulare”) este infirmată.**
+
+Ce arată jurnalul (doar numele verificărilor, fără date):
+- lista „Descoperă proiecte” a lui A este goală;
+- lista lui C nu este goală;
+- A are proiecte proprii publicate, unul eligibil cu valori și unul doar cu investiție;
+- B nu are proiecte publicate.
+
+Am verificat scriptul și funcția:
+- **Conturile.** Scriptul se autentifică doar cu secretele `BUILDIT_TEST_A_*`, `BUILDIT_TEST_B_*` și
+  `BUILDIT_TEST_C_*`. Refuză rularea dacă A și B sunt același cont. C trebuie să fie diferit de A și B.
+- **Criteriile.** Lista lui A vine din `discover_projects` cu parametrii impliciți (`p_limit:50`, fără
+  filtre). Funcția exclude doar ciornele și proiectele proprii (`owner_id <> auth.uid()`); nu filtrează
+  după rol, mod sau profil. Verificările „omis” depind corect de lista goală.
+- **Testele locale ale funcției trec.** În browserul simulat, lista conține proiectele altor utilizatori.
+
+Concluzie: pe buildit-dev, contul folosit ca **A** în GitHub Actions nu vedea, la momentul rulării,
+niciun proiect publicat al altui cont. Datele confirmate manual arată totuși două proiecte publicate cu
+proprietari diferiți: StudyMate (în ale cărui rezultate apare Maria) și EcoBox (al Mariei).
+
+Asta se poate întâmpla doar dacă **secretul A nu corespunde contului presupus**:
+- A ar putea fi chiar contul care deține ambele proiecte;
+- sau secretele A/B indică alte conturi decât cele folosite manual.
+
+Nu am acces la secrete sau la date, deci nu pot stabili care variantă e corectă. Nu am modificat date.
+
+Pentru confirmare, fără a expune nimic în GitHub, scriptul are acum:
+- un **diagnostic numeric** pentru A, B și C (numărul proiectelor publicate vizibile: proprii, ale altor
+  conturi, iar pentru A și câte sunt ale lui B);
+- o verificare nouă: **„Descoperă proiecte conține toate proiectele publicate ale altor utilizatori”**.
+  Ea compară lista funcției cu proiectele publicate citite direct din tabel, cu aceleași drepturi
+  (RLS). Dacă cele două nu coincid, verificarea eșuează: ar fi o eroare reală, nu doar date lipsă.
+
+Interogarea de mai jos e doar de citire și se rulează în SQL Editor. Rezultatul îl vezi doar tu. Arată
+proprietarul fiecărui proiect publicat. Compară emailul cu cel salvat în secretul
+`BUILDIT_TEST_A_EMAIL`. Nu îl trimite în conversație.
+
+```sql
+select p.title, u.email as email_proprietar, p.status, p.published_at
+from public.projects p join auth.users u on u.id = p.owner_id
+where p.status = 'published' order by p.published_at;
+```
+
+## Etapa 7 · Cereri de colaborare și Match reciproc · 15 decembrie 2026
+
+Ghid, reguli, interogare de verificare și pași manuali:
+[docs/etapa-7-cereri-colaborare.md](docs/etapa-7-cereri-colaborare.md). Migrarea
+`20261220000000_collab_requests.sql` **nu este aplicată** pe buildit-dev.
+
+### Executate și trecute — LOCAL (fără buildit-dev)
+
+- `npm run test:db`: Postgres 16 temporar, ambele moduri de expunere, toate migrările aplicate de
+  două ori.
+  - `rls.test.sql`: 277/0.
+  - `collab.test.sql`: **114/0**. Acoperă:
+    - cine poate trimite (Investitor 42501, fără „mă alătur” PT412, proiecte neeligibile PT404, mesaj
+      peste 500 → 22001);
+    - dubluri și interes reciproc;
+    - Match-uri distincte pe proiecte;
+    - confidențialitatea: terț, vizitator, fără scrieri directe, `project_private` și
+      `profiles_private` inaccesibile și după Match, contact doar cu acord și doar în Match activ,
+      retragerea acordului;
+    - încheierea și reactivarea pe **același rând**, cu `first_matched_at` păstrat;
+    - refuzul cu 30 de zile în același sens, retragerea fără blocare;
+    - închiderile automate (proiect retras, nu mai caută oameni, persoana debifează);
+    - limitele de 20/24 h (inclusiv retrase) și 30 în așteptare;
+    - sincronizarea titlului și ștergerea proiectului (cererile dispar, Match-ul rămâne);
+    - interogarea de verificare din ghid: `2 | 6 | true | true | 2 | 0`.
+  - `concurrency.sh`: **17/17**, cu sesiuni `psql` paralele:
+    - invitație și solicitare simultane → exact un Match (determinist și în rafală, pe 8 perechi);
+    - 4 trimiteri identice → o cerere;
+    - acceptare vs. retragere în ambele ordini → exact una reușește;
+    - încheiere simultană → una reușește, cealaltă primește PT409;
+    - 25 de invitații paralele → exact 20 create.
+
+    Control: fără blocarea pe pereche, testul pică (6 eșecuri). Blocarea a fost repusă.
+- `npm test`: 80 de teste unitare (6 noi pentru etapa 7), 63 de randări ale aplicației demo și 817
+  verificări de randare pentru conturile reale.
+- `npm run test:e2e` (Chromium, **server Supabase simulat**): 43 de pași la 360, 390 și 1366 px. Pasul
+  nou parcurge cu două conturi:
+  - invitația cu proiect preselectat, retragerea și retrimiterea;
+  - insigna și acceptarea → „Match realizat!”;
+  - contactul ascuns, apoi afișat cu acord;
+  - încheierea;
+  - D2 (confirmare → opțiune activată → solicitare);
+  - refuzul cu 30 de zile;
+  - invitația reciprocă → Match pe același rând;
+  - fără depășirea lățimii pe telefon.
+- `npm run lint`, `npm run build`: fără erori.
+
+### Pregătite, încă nerulate pe buildit-dev
+
+În `tests/rls-remote.mjs` (secțiunea 2f), după aplicarea migrării:
+- citiri și permisiuni:
+  - vizitatorul este refuzat;
+  - A, B și C văd doar cererile și Match-urile proprii;
+  - nu există contact într-o conexiune încheiată;
+  - nu se poate scrie direct în tabele;
+  - C (Investitor) nu poate trimite;
+- scrieri pe **un proiect temporar publicat al lui A**, retras și șters la final. **Fără Match-uri**
+  pe buildit-dev (decizia D6); cererile dispar în cascadă, deci nu rămân date și limitele anti-spam
+  nu sunt consumate. Verificate:
+  - dublură, vizibilitate, permisiuni;
+  - mesaj peste 500 de caractere;
+  - retragere și retrimitere;
+  - refuz cu PT423;
+  - invitația în sens opus;
+  - închiderea automată la retragerea proiectului;
+  - niciun Match;
+  - curățenia.
+- Scrierile apar ca „omis” dacă B nu are deja rolul Creator și „Vreau să mă alătur”. Profilul lui B
+  nu este modificat de test.
+
+### Limite
+
+- Testele în browser folosesc un server simulat, care reproduce doar regulile principale. Regulile
+  complete sunt testate în Postgres local.
+- Acceptarea, Match-ul, contactul și încheierea nu se testează automat pe buildit-dev (D6). Rămân
+  pentru verificarea manuală.
+- Telefonul este simulat în Chromium; nu s-a testat pe un telefon real.

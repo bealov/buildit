@@ -364,6 +364,16 @@ async function run(){
  await check('vizitator: nu poate apela discover_projects',async()=>{if(!(await anon.rpc('discover_projects',{})).error)fail('operațiunea a fost PERMISĂ')});
  for(const u of [A,B,...(C?[C]:[])]){
   let rows=null;
+  // Diagnostic fără date personale (doar numere): explică verificările „omis” când lista este goală.
+  const vis=await u.c.from('projects').select('id,owner_id').eq('status','published').limit(1000);
+  const othersPub=vis.error?null:vis.data.filter(x=>x.owner_id!==u.id);
+  if(!vis.error)diagnostics.push(`${u.label}: proiecte publicate vizibile ${vis.data.length} — proprii ${vis.data.length-othersPub.length}, ale altor utilizatori ${othersPub.length}${u===A?` (dintre acestea, ale lui B: ${othersPub.filter(x=>x.owner_id===B.id).length})`:''}`);
+  await check(`${u.label}: Descoperă proiecte conține toate proiectele publicate ale altor utilizatori (fără proprii)`,async()=>{
+   if(vis.error)fail('cod '+codeOf(vis.error));if(othersPub.length>=50)return 'omis';
+   const r=await u.c.rpc('discover_projects',{p_limit:50});if(r.error)fail('cod '+codeOf(r.error));
+   const got=new Set(r.data.map(x=>x.id));if(got.size!==othersPub.length||othersPub.some(x=>!got.has(x.id)))fail(`lista are ${got.size} proiecte, așteptat ${othersPub.length}`);
+   if(!othersPub.length)return 'omis';
+  });
   await check(`${u.label}: discover_projects răspunde (migrarea 20261123000000 este aplicată)`,async()=>{const r=await u.c.rpc('discover_projects',{p_limit:50});if(r.error)fail(codeOf(r.error)==='PGRST202'?'funcția lipsește: aplică migrarea 20261123000000_discover_projects.sql':'cod '+codeOf(r.error));rows=r.data??[]});
   await check(`${u.label}: Descoperă proiecte nu include proiectele proprii`,async()=>{if(!rows)fail('lista nu a fost încărcată');if(rows.some(x=>x.owner_id===u.id))fail('apare un proiect propriu')});
   await check(`${u.label}: rezultatele conțin doar câmpuri publice`,async()=>{if(!rows)fail('lista nu a fost încărcată');if(rows.some(x=>Object.keys(x).some(k=>!DP_KEYS.includes(k))))fail('câmp neașteptat')});
@@ -450,14 +460,111 @@ async function run(){
   await check(`${me.label}: bucket-ul refuză alte tipuri de fișiere`,async()=>{if(!(await me.c.storage.from(BUCKET).upload(photoPath(me.id),Buffer.from('test'),{contentType:'text/html',upsert:true})).error)fail('fișierul a fost acceptat (va fi restaurat)')});
   await check(`${me.label}: bucket-ul refuză fișiere peste 1 MB`,async()=>{if(!(await me.c.storage.from(BUCKET).upload(photoPath(me.id),Buffer.concat([TINY_JPEG,Buffer.alloc(1100*1024)]),{contentType:'image/jpeg',upsert:true})).error)fail('fișierul a fost acceptat (va fi restaurat)')});
  }
+ // 2f. Etapa 7 · Cereri de colaborare. Fără Match-uri pe buildit-dev: un Match rămâne în istoric (statistici)
+ //     și nu poate fi șters fără drepturi administrative. Se folosește UN proiect temporar publicat al lui A
+ //     („Test automat — se șterge”); la final este retras și șters, iar cererile lui dispar odată cu el
+ //     (ștergere în cascadă), deci nu rămân date și limitele anti-spam nu sunt consumate.
+ const MISSING7='funcțiile lipsesc: aplică migrarea 20261220000000_collab_requests.sql';
+ const rpc7=async(u,fn,args)=>{const r=await u.c.rpc(fn,args);if(codeOf(r.error)==='PGRST202')fail(MISSING7);return r};
+ await check('vizitator: nu poate citi sau trimite cereri de colaborare',async()=>{
+  for(const [fn,args] of [['my_collab_requests',{}],['my_collab_matches',{}],['send_collab_request',{p_project:'00000000-0000-4000-8000-000000000000'}]])if(!(await anon.rpc(fn,args)).error)fail(fn+': operațiunea a fost PERMISĂ');
+  mustBeDenied(await anon.from('collab_requests').select('id'));mustBeDenied(await anon.from('collab_matches').select('id'));
+ });
+ for(const u of [A,B,...(C?[C]:[])]){
+  await check(`${u.label}: listele de cereri și Match-uri răspund și conțin doar cereri proprii (migrarea 20261220000000 este aplicată)`,async()=>{
+   const r=await rpc7(u,'my_collab_requests',{});if(r.error)fail('cod '+codeOf(r.error));
+   const t=await u.c.from('collab_requests').select('owner_id,member_id').limit(1000);if(t.error)fail('cod '+codeOf(t.error));
+   if(t.data.some(x=>x.owner_id!==u.id&&x.member_id!==u.id))fail('sunt vizibile cereri ale altor persoane');
+   const m=await u.c.from('collab_matches').select('owner_id,member_id').limit(1000);if(m.error)fail('cod '+codeOf(m.error));
+   if(m.data.some(x=>x.owner_id!==u.id&&x.member_id!==u.id))fail('sunt vizibile Match-uri ale altor persoane');
+   const mm=await rpc7(u,'my_collab_matches',{});if(mm.error)fail('cod '+codeOf(mm.error));
+   if(mm.data.some(x=>x.ended_at&&(x.other_email||x.other_link)))fail('contact afișat într-o conexiune încheiată');
+  });
+  await check(`${u.label}: NU poate scrie direct în tabelele de cereri și Match-uri`,async()=>{
+   if(!(await u.c.from('collab_requests').insert({project_id:'00000000-0000-4000-8000-000000000000',kind:'solicitare',owner_id:u.id,member_id:u.id})).error)fail('inserare PERMISĂ');
+   mustBeDenied(await u.c.from('collab_requests').update({status:'acceptata'}).eq('member_id',u.id).select('id'));
+   mustBeDenied(await u.c.from('collab_matches').update({ended_at:null}).eq('member_id',u.id).select('id'));
+   mustBeDenied(await u.c.from('collab_matches').delete().eq('member_id',u.id).select('id'));
+  });
+ }
+ await check('C (exclusiv Investitor): NU poate trimite cereri de colaborare (42501)',async()=>{
+  if(!cOk)return 'omis';const pr=(await C.c.rpc('discover_projects',{p_limit:50,p_looking_for:['colegi','parteneri']})).data?.[0];if(!pr)return 'omis';
+  const r=await rpc7(C,'send_collab_request',{p_project:pr.id});if(codeOf(r.error)!=='42501')fail(r.error?'cod '+codeOf(r.error):'cererea a fost PERMISĂ');
+ });
+ const bJoins=!!initial.B.profile?.wants_to_join&&initial.B.roles.includes('creator');
+ const canCollab=initial.A.roles.includes('creator')&&bJoins&&(projectCountBefore??20)<20;
+ let cp=null,cts=null,breq=null;
+ const Q=(name,fn)=>check(`cereri: ${name}`,async()=>{if(!canCollab||(!cp&&!name.startsWith('A publică')))return 'omis';return fn()});
+ await Q('A publică un proiect TEMPORAR care caută colegi (se șterge la final)',async()=>{
+  const r=await A.c.rpc('save_project',{p_id:null,p_expected_updated_at:null,p_status:'published',p_public:{title:'Test automat — se șterge',summary:'Proiect temporar creat de testul automat.',industry:'IT & Tech',stage:'idee',is_remote:true,looking_for:['colegi']},p_private:{}});
+  if(r.error)fail('cod '+codeOf(r.error));cp=r.data?.[0]?.id;cts=r.data?.[0]?.updated_at;tempCollab.id=cp;if(!cp)fail('fără ID');
+ });
+ await Q('B trimite o solicitare; a doua trimitere întoarce aceeași cerere (fără dublură)',async()=>{
+  const r=await rpc7(B,'send_collab_request',{p_project:cp,p_message:'Test automat'});if(codeOf(r.error)==='PT429')return 'omis';if(r.error)fail('cod '+codeOf(r.error));
+  breq=r.data[0].request_id;if(r.data[0].request_status!=='in_asteptare')fail('stare '+r.data[0].request_status);
+  const again=await B.c.rpc('send_collab_request',{p_project:cp});if(again.error||again.data[0].request_id!==breq)fail('a fost creată o a doua cerere');
+ });
+ await Q('A vede solicitarea primită, cu mesajul; B o vede ca trimisă',async()=>{
+  if(!breq)return 'omis';
+  const a=(await A.c.rpc('my_collab_requests')).data?.find(x=>x.id===breq);if(!a||!a.incoming||a.message!=='Test automat'||a.status!=='in_asteptare')fail('A nu vede cererea corect');
+  const b=(await B.c.rpc('my_collab_requests')).data?.find(x=>x.id===breq);if(!b||b.incoming)fail('B nu vede cererea corect');
+ });
+ await Q('C și vizitatorul NU văd cererea dintre A și B',async()=>{
+  if(!breq)return 'omis';mustBeDenied(await anon.from('collab_requests').select('id').eq('id',breq));
+  if(C){const r=await C.c.from('collab_requests').select('id').eq('id',breq);if(!r.error&&r.data.length)fail('vizibilă pentru C')}
+ });
+ await Q('B NU își poate accepta propria cerere; A NU o poate retrage (42501)',async()=>{
+  if(!breq)return 'omis';
+  if(codeOf((await B.c.rpc('respond_collab_request',{p_request:breq,p_accept:true})).error)!=='42501')fail('B a putut răspunde');
+  if(codeOf((await A.c.rpc('withdraw_collab_request',{p_request:breq})).error)!=='42501')fail('A a putut retrage');
+ });
+ await Q('mesaj peste 500 de caractere respins (22001)',async()=>{const r=await B.c.rpc('send_collab_request',{p_project:cp,p_message:'a'.repeat(501)});if(codeOf(r.error)!=='22001')fail(r.error?'cod '+codeOf(r.error):'acceptat')});
+ await Q('B retrage solicitarea; a doua retragere → PT409; poate trimite din nou imediat',async()=>{
+  if(!breq)return 'omis';
+  const w=await B.c.rpc('withdraw_collab_request',{p_request:breq});if(w.error)fail('cod '+codeOf(w.error));
+  if(codeOf((await B.c.rpc('withdraw_collab_request',{p_request:breq})).error)!=='PT409')fail('a doua retragere nu a fost refuzată');
+  const r=await B.c.rpc('send_collab_request',{p_project:cp});if(r.error)fail('retrimiterea a fost refuzată (cod '+codeOf(r.error)+')');breq=r.data[0].request_id;
+ });
+ await Q('A refuză; B NU poate retrimite aceeași solicitare 30 de zile (PT423)',async()=>{
+  if(!breq)return 'omis';
+  const r=await A.c.rpc('respond_collab_request',{p_request:breq,p_accept:false});if(r.error||r.data[0].request_status!=='refuzata')fail('refuzul nu a reușit');
+  if(codeOf((await B.c.rpc('send_collab_request',{p_project:cp})).error)!=='PT423')fail('retrimiterea nu a fost blocată');
+  const b=(await B.c.rpc('my_collab_requests')).data?.find(x=>x.id===breq);if(!b?.retry_after)fail('B nu vede data de la care poate retrimite');
+ });
+ await Q('A poate invita B (celălalt sens nu este blocat); retragerea proiectului închide automat invitația',async()=>{
+  if(!breq)return 'omis';
+  const r=await A.c.rpc('send_collab_request',{p_project:cp,p_person:B.id});if(r.error||r.data[0].request_status!=='in_asteptare')fail(r.error?'cod '+codeOf(r.error):'stare '+r.data[0].request_status);
+  const inv=r.data[0].request_id;
+  const s=await A.c.rpc('set_project_status',{p_id:cp,p_expected_updated_at:cts,p_status:'draft'});if(s.error)fail('retragerea proiectului: cod '+codeOf(s.error));cts=s.data?.[0]?.updated_at;
+  const b=(await B.c.rpc('my_collab_requests')).data?.find(x=>x.id===inv);if(b?.status!=='inchisa'||b.close_reason!=='proiect_indisponibil')fail('invitația nu a fost închisă automat');
+  if(codeOf((await B.c.rpc('send_collab_request',{p_project:cp})).error)!=='PT404')fail('proiectul retras acceptă cereri');
+ });
+ await Q('niciun Match creat de test',async()=>{const m=await A.c.from('collab_matches').select('id').eq('project_id',cp);if(m.error)fail('cod '+codeOf(m.error));if(m.data.length)fail('există un Match pentru proiectul temporar')});
+ await Q('A șterge proiectul temporar; cererile lui dispar (fără date reziduale)',async()=>{
+  if(!(await cleanupCollab()))fail('ștergerea nu a reușit; ID-ul este afișat mai jos');
+  for(const u of [A,B]){const r=await u.c.from('collab_requests').select('id').eq('project_id',cp);if(r.data?.length)fail(`au rămas cereri vizibile pentru ${u.label}`)}
+ });
+ if(!canCollab)diagnostics.push(`cereri (scrieri): omise — ${!initial.A.roles.includes('creator')?'A nu are rolul Creator':!bJoins?'B nu are rolul Creator și „Vreau să mă alătur” (profilul lui B nu este modificat de test)':'A are deja 20 de proiecte'}`);
+
 }
 
 let restored={A:[],B:[]};
-var tempProject={id:null},projectCountBefore=null,cRoles=null;
+var tempProject={id:null},tempCollab={id:null},projectCountBefore=null,cRoles=null;
+const diagnostics=[];
+// Etapa 7: retrage și șterge proiectul temporar (doar ID-ul creat în această rulare); cererile se șterg în cascadă.
+async function cleanupCollab(){
+ if(!tempCollab.id)return true;
+ const cur=await A.c.from('projects').select('status,updated_at').eq('id',tempCollab.id).maybeSingle();
+ if(cur.data?.status==='published')await A.c.rpc('set_project_status',{p_id:tempCollab.id,p_expected_updated_at:cur.data.updated_at,p_status:'draft'});
+ const r=await A.c.from('projects').delete().eq('id',tempCollab.id).eq('owner_id',A.id).eq('status','draft').select('id');
+ if(r.error||r.data?.length!==1)return false;
+ tempCollab.id=null;return true;
+}
 try{await run()}
 finally{
  // Curățenie: doar ciorna temporară creată în această rulare (după ID).
  if(tempProject.id){await A.c.from('projects').delete().eq('id',tempProject.id).eq('status','draft');tempProject.id=null}
+ if(tempCollab.id&&!(await cleanupCollab().catch(()=>false)))console.log(`Atenție: proiectul temporar al testului de cereri nu a putut fi șters; șterge-l manual din contul A (ID ${tempCollab.id}).`);
  if(projectCountBefore!=null)await check('A: numărul de proiecte existente a rămas neschimbat',async()=>{const r=await A.c.from('projects').select('id',{count:'exact',head:true}).eq('owner_id',A.id);if(r.count!==projectCountBefore)fail('numărul de proiecte diferă')});
  for(const u of [A,B])restored[u.label]=await restore(u).catch(()=>['restaurarea a eșuat']);
  for(const u of [A,B])await check(`${u.label}: profilul, datele private, rolurile și fotografia au rămas neschimbate`,async()=>{if(!(await unchanged(u)))fail('starea finală diferă de cea inițială')});
@@ -470,6 +577,7 @@ finally{
  await Promise.all([A.c.auth.signOut({scope:'local'}),B.c.auth.signOut({scope:'local'}),C?.c.auth.signOut({scope:'local'})]);
 }
 
+if(diagnostics.length){console.log('Diagnostic (doar numere, fără date personale):');for(const d of diagnostics)console.log('  '+d)}
 for(const r of results)console.log(`${r.status.padEnd(4)} ${r.name}${r.why?' — '+r.why:''}`);
 for(const u of ['A','B'])if(restored[u].length)console.log(`Atenție: pentru contul ${u} a fost necesară restaurarea (${restored[u].join(', ')}).`);
 const failed=results.filter(r=>r.status==='FAIL').length,skipped=results.filter(r=>r.status==='omis').length;

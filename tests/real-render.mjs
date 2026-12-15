@@ -260,7 +260,7 @@ store.delete('buildit-real-mode');
  h=pv({choice:choice()});has(h,'Găsește oameni pentru','selector');has(h,'Toți creatorii','selector: prima opțiune');has(h,'>Atelier verde</option>','selector: proiect');has(h,'Alege un proiect publicat','selector: explicație');
  assert.ok(h.indexOf('Găsește oameni pentru')<h.indexOf('people-filters'),'selectorul este deasupra filtrelor');checks++;
  h=pv({choice:choice({value:'p1'}),project:needs,people:[person]});
- has(h,'Proiectul caută:','rezumat');has(h,'Marketing digital, Design · Cofondator','rezumat: valori');has(h,'cel puțin o competență sau un rol dorit comun','explicație');has(h,'nu trimite nicio cerere','explicație: fără cereri');
+ has(h,'Proiectul caută:','rezumat');has(h,'Marketing digital, Design · Cofondator','rezumat: valori');has(h,'Descoperă persoane care au cel puțin o competență sau un rol în comun cu proiectul tău.','explicație (text nou)');lacks(h,'majusculele, diacriticele','explicație: fără detalii tehnice');
  has(h,'Comun cu proiectul «Atelier verde»: DESIGN','motiv pe card');has(h,'pentru proiectul «Atelier verde»','rezumat rezultate');lacks(h,'scor','fără scor');lacks(h,'Match realizat','fără „match realizat”');
  for(const w of NO_ACTIONS)lacks(h,w,'colaboratori: fără acțiuni de etapa 7');
  h=pv({choice:choice({value:'p1'}),project:needs,active:true,filters:{...emptyF,role:'cofondator'}});has(h,'Nicio persoană nu se potrivește cu proiectul «Atelier verde» și, în același timp, cu filtrele alese.','gol + filtre');has(h,'Resetează filtrele','gol + filtre: resetare');
@@ -272,12 +272,67 @@ store.delete('buildit-real-mode');
  h=dv('creator');has(h,'Actualizează lista','proiecte: reîmprospătare');
  // Pagina proiectului: butonul apare doar când căutarea poate da rezultate.
  const pub=extra=>({project:proj({status:'published',looking_for:['colegi'],sought_skills_public:['Design'],sought_roles_public:[],...extra}),priv:privP,owner:ownerCard});
- h=page(pub(),'A',{onFind:noop});has(h,'Găsește colaboratori','proiect eligibil: buton');has(h,'Nu trimite nicio cerere','proiect eligibil: explicație');
+ h=page(pub(),'A',{onFind:noop});has(h,'Găsește colaboratori','proiect eligibil: buton');has(h,'Le poți invita din profilul lor.','proiect eligibil: explicație');
  h=page(pub(),'A');lacks(h,'Găsește colaboratori','mod Investitor: fără buton');
  h=page(pub(),'B',{onFind:noop});lacks(h,'Găsește colaboratori','proiectul altcuiva: fără buton');lacks(h,'ca să poți găsi colaboratori','proiectul altcuiva: fără explicații');
  h=page(pub({sought_skills_public:[],sought_roles_public:[]}),'A',{onFind:noop});has(h,'Adaugă competențe sau roluri căutate ca să poți găsi colaboratori.','fără valori: explicație');lacks(h,'>Găsește colaboratori','fără valori: fără buton');
  lacks(h,'Nu ai adăugat competențe sau roluri căutate','fără valori: fără mesaj dublat');
  h=page(pub({status:'draft'}),'A',{onFind:noop});has(h,'Publică proiectul ca să poți găsi colaboratori.','ciornă: explicație');lacks(h,'>Găsește colaboratori','ciornă: fără buton');
  h=page(pub({looking_for:['investitie'],sought_skills_public:[]}),'A',{onFind:noop});lacks(h,'colaboratori','doar investiție: nimic nou');
+}
+
+// Etapa 7 · Cereri de colaborare și Match (date simulate)
+await build({entryPoints:['src/real/Requests.tsx'],bundle:true,platform:'node',format:'esm',packages:'external',loader:{'.css':'empty'},outfile:'tests/.render-collab.mjs'});
+{
+ const C=await import('./.render-collab.mjs');
+ const ctx={api:{},refresh:async()=>{},notify:noop,onMatch:noop};
+ const req=(x={})=>({id:'r1',project_id:'p1',project_title:'Atelier verde',project_available:true,kind:'solicitare',incoming:true,other_id:'m',other_name:'Maria Pop',other_avatar_path:null,message:'Aș vrea să ajut la marketing.',status:'in_asteptare',close_reason:null,created_at:'2026-12-10T10:00:00Z',responded_at:null,retry_after:null,...x});
+ const mt=(x={})=>({id:'m1',project_id:'p1',project_title:'Atelier verde',project_available:true,is_owner:true,other_id:'m',other_name:'Maria Pop',other_avatar_path:null,via:'acceptare',first_matched_at:'2026-12-11T10:00:00Z',matched_at:'2026-12-11T10:00:00Z',ended_at:null,ended_by_me:null,retry_after:null,other_email:null,other_link:null,...x});
+ const rv=(data,tab,extra={})=>html(React.createElement(C.RequestsView,{state:{data,status:'ready'},tab,setTab:noop,ctx,nav:noop,...extra}));
+ let h=rv({requests:[req()],matches:[]},'received');
+ has(h,'Primite (1)','număr cereri primite');has(h,'Vrea să se alăture','tip cerere');has(h,'Aș vrea să ajut la marketing.','mesaj');has(h,'Acceptă','acceptare');has(h,'Refuză','refuz');has(h,'«Atelier verde»','proiect');lacks(h,'@','fără email în cereri');
+ h=rv({requests:[req({kind:'invitatie'})],matches:[]},'received');has(h,'Te invită în proiect','invitație primită');
+ h=rv({requests:[],matches:[]},'received');has(h,'Nu ai cereri primite în așteptare','primite: gol');lacks(h,'Primite (','primite: fără număr la zero');
+ h=rv({requests:[req({incoming:false,kind:'solicitare'})],matches:[]},'sent');has(h,'Retrage cererea','trimise: retragere');has(h,'Solicitare de alăturare','trimise: tip');lacks(h,'Acceptă','trimise: fără acceptare');
+ h=rv({requests:[req({incoming:false,status:'refuzata',responded_at:'2026-12-12T10:00:00Z',retry_after:'2027-01-11T10:00:00Z'})],matches:[]},'sent');has(h,'Ultimele 30 de zile','istoric');has(h,'o poți trimite din nou după 11 ianuarie 2027','refuz: data retrimiterii');lacks(h,'Retrage cererea','refuzată: fără retragere');
+ h=rv({requests:[req({incoming:false,status:'inchisa',close_reason:'proiect_indisponibil',project_available:false})],matches:[]},'sent');has(h,'Închisă automat: proiectul nu mai este disponibil','închidere automată');has(h,'indisponibil','proiect indisponibil');
+ h=rv({requests:[],matches:[mt()]},'matches');has(h,'Match-uri (1)','număr Match-uri');has(h,'Match activ','Match activ');has(h,'Maria Pop nu a ales să își afișeze datele de contact după Match.','contact ascuns');has(h,'Încheie conexiunea','încheiere');lacks(h,'mailto:','fără email');
+ h=rv({requests:[],matches:[mt({other_email:'maria@test.invalid',other_link:'https://maria.example'})]},'matches');has(h,'mailto:maria@test.invalid','email cu acord');has(h,'https://maria.example','link cu acord');lacks(h,'nu a ales să își afișeze','fără notă când contactul există');
+ h=rv({requests:[],matches:[mt({ended_at:'2026-12-12T10:00:00Z',ended_by_me:false,retry_after:'2027-01-11T10:00:00Z'})]},'matches');has(h,'Conexiuni încheiate','istoric Match');has(h,'Încheiată de Maria Pop','încheiat de celălalt');has(h,'după 11 ianuarie 2027','30 de zile după încheiere');lacks(h,'>Încheie conexiunea<','încheiat: fără buton');has(h,'Nu ai încă niciun Match','fără Match activ');
+ has(rv(null,'received',{state:{data:null,status:'loading'}}),'Se încarcă cererile','încărcare');
+ has(rv(null,'received',{state:{data:null,status:'error',error:'Aplică în Supabase migrarea 20261220000000_collab_requests.sql.'}}),'20261220000000_collab_requests.sql','migrare lipsă');
+ h=html(React.createElement(C.MatchModal,{notice:{project:'Atelier verde',other:'Maria Pop'},close:noop,open:noop}));has(h,'Match realizat!','confirmare Match');has(h,'Maria Pop','confirmare Match');has(h,'Vizibilitate după Match','confirmare: contact');
+ // Profilul unei persoane: „Invită în proiect”
+ const own=[proj({id:'p1',status:'published',looking_for:['colegi']}),proj({id:'p2',title:'Cafenea',status:'published',looking_for:['colegi']}),proj({id:'p3',title:'Ciornă',status:'draft'})];
+ const pc=(x={})=>html(React.createElement(C.PersonCollab,{person:{id:'m',name:'Maria Pop',canJoin:true},data:{requests:[],matches:[]},ownProjects:own,preselect:null,ctx,nav:noop,...x}));
+ h=pc();has(h,'Invită în proiect','invitație disponibilă');
+ h=pc({person:{id:'m',name:'Maria Pop',canJoin:false}});has(h,'nu poate primi invitații','persoană fără „mă alătur”');lacks(h,'>Invită în proiect','fără buton');
+ h=pc({ownProjects:[own[2]]});has(h,'ai nevoie de un proiect publicat care caută Colegi sau Parteneri','fără proiect eligibil');
+ h=pc({data:{requests:[req({kind:'invitatie',incoming:false})],matches:[]}});has(h,'cerere trimisă, în așteptare','stare: trimisă');
+ h=pc({data:{requests:[],matches:[mt()]}});has(h,'aveți un Match activ','stare: Match');
+ h=html(React.createElement(C.InviteDialog,{person:{id:'m',name:'Maria Pop',canJoin:true},projects:own.slice(0,2),data:{requests:[],matches:[]},preselect:'p2',ctx,close:noop}));
+ assert.ok(/<option value="p2" selected="">Cafenea<\/option>/.test(h),'proiectul din „Găsește colaboratori” este preselectat');checks++;has(h,'0/500','contor mesaj');has(h,'Trimite invitația','buton');
+ h=html(React.createElement(C.InviteDialog,{person:{id:'m',name:'Maria Pop',canJoin:true},projects:own.slice(0,2),data:{requests:[req()],matches:[]},preselect:null,ctx,close:noop}));has(h,'Invitația va crea imediat un Match','interes reciproc anunțat');has(h,'Invită și fă Match','buton reciproc');
+ // Pagina proiectului altcuiva
+ const other=proj({owner_id:'O',status:'published',looking_for:['colegi']});
+ const jp=(data,x={})=>html(React.createElement(C.JoinProject,{project:other,owner:'Olga',data,wantsToJoin:true,userId:'A',ctx,nav:noop,profileChanged:async()=>{},...x}));
+ const r=x=>req({other_id:'O',other_name:'Olga',...x});
+ has(jp({requests:[],matches:[]}),'Vreau să mă alătur','fără cerere');
+ has(jp({requests:[],matches:[]},{wantsToJoin:false}),'Vreau să mă alătur','fără opțiune: butonul rămâne (cu confirmare)');
+ h=jp({requests:[r({incoming:false})],matches:[]});has(h,'Ai trimis o solicitare','solicitare trimisă');lacks(h,'>Vreau să mă alătur','fără dublură');
+ h=jp({requests:[r({kind:'invitatie',incoming:true})],matches:[]});has(h,'Olga te invită în acest proiect','invitație primită');has(h,'Acceptă','acceptare din pagină');
+ h=jp({requests:[],matches:[{...mt(),other_id:'O',is_owner:false}]});has(h,'Aveți un Match pentru acest proiect','Match');
+ h=jp({requests:[r({incoming:false,status:'refuzata',retry_after:'2999-01-01T00:00:00Z'})],matches:[]});has(h,'Poți trimite o solicitare nouă după','refuz: 30 de zile');lacks(h,'>Vreau să mă alătur','refuz: fără buton');
+ assert.equal(html(React.createElement(C.JoinProject,{project:proj({owner_id:'O',status:'published',looking_for:['investitie']}),owner:'Olga',data:null,wantsToJoin:true,userId:'A',ctx,nav:noop,profileChanged:async()=>{}})),'','doar investiție: fără alăturare');checks++;
+ h=html(React.createElement(C.OwnProjectRequests,{project:proj({id:'p1'}),data:{requests:[req()],matches:[mt()]},nav:noop}));has(h,'1 cerere primită în așteptare','proiect propriu: cereri');has(h,'1 Match activ','proiect propriu: Match');
+ // Profil public cu acțiuni (Creator) și fără (Investitor)
+ const person={id:'m',display_name:'Maria Pop',avatar_path:null,bio:'',city:'',company:'',industries:'',objectives:'',wants_to_develop:false,wants_to_join:true,skills:[],desired_roles:[],weekly_hours:null,roles:['creator']};
+ h=html(React.createElement(PersonProfileView,{state:{status:'ready',person},onRetry:noop,back:noop,actions:()=>React.createElement('p',null,'ACȚIUNI')}));has(h,'ACȚIUNI','profil: acțiuni');lacks(h,'etapă ulterioară','profil: fără nota veche');
+ // Integrare: fila „Cereri” în Match (Creator)
+ store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'creator'}));
+ h=view('match',['creator']);has(h,'>Cereri<','fila Cereri');has(h,'>Oameni<','fila Oameni');
+ h=view('settings',['creator']);has(h,'apar doar persoanelor cu care ai un Match activ','setări: contact după Match');lacks(h,'vor fi aplicate când Match-ul','setări: text vechi');
+ h=view('home',['creator']);has(h,'Cereri și Match-uri','acasă: acces rapid');
+ store.delete('buildit-real-mode');
 }
 console.log(`${checks} verificări de randare pentru conturile reale (date simulate, fără Supabase).`);

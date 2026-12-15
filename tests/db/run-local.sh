@@ -35,5 +35,14 @@ for mode in exposure_off exposure_on; do
   # A doua aplicare trebuie să reușească (migrare reexecutabilă fără erori).
   for m in "${MIGRATIONS[@]}"; do run "$mode" -f "$m" >/dev/null; done
   run "$mode" -f tests/db/rls.test.sql
+  # Etapa 7: bază proaspătă (rls.test.sql lasă date în urmă), apoi concurența cu sesiuni paralele.
+  run postgres -c "create database ${mode}_collab" >/dev/null
+  run "${mode}_collab" -f tests/db/supabase-stub.sql >/dev/null
+  if [ "$mode" = exposure_on ]; then
+    run "${mode}_collab" -c "alter default privileges in schema public grant all on tables to anon, authenticated; alter default privileges in schema public grant all on functions to anon, authenticated;" >/dev/null
+  fi
+  for m in "${MIGRATIONS[@]}"; do run "${mode}_collab" -f "$m" >/dev/null; done
+  run "${mode}_collab" -f tests/db/collab.test.sql
+  PGHOST="$WORK" PGPORT="$PORT" PGUSER=postgres bash tests/db/concurrency.sh "${mode}_collab"
 done
 echo "Testele bazei de date au trecut în ambele moduri."

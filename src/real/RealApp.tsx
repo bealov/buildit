@@ -18,18 +18,20 @@ import {DiscoverPeople,PersonProfile} from './DiscoverPeople';
 import type {ProjectsApi} from './projects.ts';
 import {MyProjects,ProjectEditor,ProjectPage} from './ProjectPages';
 import {DiscoverProjects} from './DiscoverProjects';
-import type {DiscoverProjectsApi} from './projects.ts';
+import type {DiscoverProjectsApi,PublicProject} from './projects.ts';
+import {pendingAsMember,incomingPending,collabErrorMessage,type CollabApi} from './collab.ts';
+import {RequestsView,MatchModal,PersonCollab,JoinProject,OwnProjectRequests,type CollabState,type CollabTab,type MatchNotice} from './Requests';
 
-export type RealDeps={auth:AuthApi;account:AccountApi;people:PeopleApi;projects:ProjectsApi;discoverProjects:DiscoverProjectsApi};
+export type RealDeps={auth:AuthApi;account:AccountApi;people:PeopleApi;projects:ProjectsApi;discoverProjects:DiscoverProjectsApi;collab:CollabApi};
 type Banner={kind:'ok'|'error';text:string}|null;
 const storage=()=>typeof window==='undefined'?undefined:window.localStorage;
 const errCode=(e:unknown)=>(e as AuthError|null)?.code;
 const errStatus=(e:unknown)=>(e as AuthError|null)?.status;
 
 async function loadDeps(config:RealConfig):Promise<RealDeps>{
- const [{getClient},{createAuthApi},{createAccountApi},{createPeopleApi},{createProjectsApi,createDiscoverProjectsApi}]=await Promise.all([import('./client.ts'),import('./auth.ts'),import('./account.ts'),import('./people.ts'),import('./projects.ts')]);
+ const [{getClient},{createAuthApi},{createAccountApi},{createPeopleApi},{createProjectsApi,createDiscoverProjectsApi},{createCollabApi}]=await Promise.all([import('./client.ts'),import('./auth.ts'),import('./account.ts'),import('./people.ts'),import('./projects.ts'),import('./collab.ts')]);
  const client=await getClient(config);
- return {auth:createAuthApi(client),account:createAccountApi(client),people:createPeopleApi(client),projects:createProjectsApi(client),discoverProjects:createDiscoverProjectsApi(client)};
+ return {auth:createAuthApi(client),account:createAccountApi(client),people:createPeopleApi(client),projects:createProjectsApi(client),discoverProjects:createDiscoverProjectsApi(client),collab:createCollabApi(client)};
 }
 
 function routeFromHash(){const h=typeof location==='undefined'?'':location.hash;return isAuthHash(h)?'home':h.slice(1)||'home'}
@@ -192,12 +194,36 @@ export function AccountView({user,deps,route,nav,openDemo,recovery,endRecovery,b
  const creatorMode=mode==='creator'&&roles.includes('creator');
  const investorMode=mode==='investor'&&roles.includes('investor');
  // Match (Creator): comutator „Oameni · Proiecte”; Descoperă (Investitor): proiecte. Listele rămân montate între navigări.
- const [matchView,setMatchView]=useState<'people'|'projects'>('people');
+ const [matchView,setMatchView]=useState<'people'|'projects'|'requests'>('people');
+ // Etapa 7: cererile și Match-urile, încărcate o dată pentru toată aplicația (insigna, profilurile, paginile de proiect).
+ const isCreator=roles.includes('creator');
+ const [collab,setCollab]=useState<CollabState>({data:null,status:'idle'});
+ const [collabTab,setCollabTab]=useState<CollabTab>('received');
+ const [matchNotice,setMatchNotice]=useState<MatchNotice|null>(null);
+ const collabBusy=React.useRef(false);
+ const refreshCollab=async()=>{
+  if(collabBusy.current)return;collabBusy.current=true;setCollab(c=>({...c,status:'loading'}));
+  try{const data=await deps.collab.load();setCollab({data,status:'ready'})}
+  catch(e){setCollab(c=>({...c,status:'error',error:collabErrorMessage(e)}))}
+  finally{collabBusy.current=false}
+ };
+ const collabReady=isCreator&&status==='ready'&&!!profile;
+ useEffect(()=>{if(collabReady)void refreshCollab()},[collabReady]);
+ // Reîmprospătare când utilizatorul revine în pagină (de exemplu, după ce a răspuns de pe alt dispozitiv).
+ useEffect(()=>{if(!collabReady)return;const fn=()=>{if(document.visibilityState==='visible')void refreshCollab()};document.addEventListener('visibilitychange',fn);return()=>document.removeEventListener('visibilitychange',fn)},[collabReady]);
+ const openRequests=(tab?:CollabTab)=>{if(tab)setCollabTab(tab);setMatchView('requests');nav('match');void refreshCollab()};
+ useEffect(()=>{if(route==='match/cereri'){setMatchView('requests');history.replaceState(null,'','#match');nav('match');void refreshCollab()}},[route]);
+ const collabCtx={api:deps.collab,refresh:refreshCollab,notify:(t:string)=>notify(t),onMatch:(m:MatchNotice)=>setMatchNotice(m)};
+ const pendingCount=incomingPending(collab.data).length;
+ // Profilul unei persoane: proiectele proprii (pentru „Invită în proiect”), citite la deschiderea profilului.
+ const [myProjects,setMyProjects]=useState<PublicProject[]|null>(null);
+ const onPerson=route.startsWith('people/');
+ useEffect(()=>{if(!onPerson||!creatorMode)return;let on=true;setMyProjects(null);deps.projects.mine(user.id).then(p=>{if(on)setMyProjects(p)},()=>{if(on)setMyProjects([])});return()=>{on=false}},[onPerson,creatorMode,route]);
  // Etapa 6: proiectul pentru care se caută colaboratori. Doar în memorie: se păstrează la navigare, nu după reîncărcarea paginii.
  const [peopleProject,setPeopleProject]=useState<string|null>(null);
  const findCollaborators=(id:string)=>{setPeopleProject(id);setMatchView('people');nav('match')};
  const matchSeen=React.useRef(false),projectsSeen=React.useRef(false),exploreSeen=React.useRef(false);
- if(route==='match'&&creatorMode){if(matchView==='people')matchSeen.current=true;else projectsSeen.current=true}
+ if(route==='match'&&creatorMode){if(matchView==='people')matchSeen.current=true;else if(matchView==='projects')projectsSeen.current=true}
  if(route==='explore'&&investorMode)exploreSeen.current=true;
  // Meniul activ pe pagina unui proiect: proiectul propriu → „Proiecte”; al altcuiva → „Match” (Creator) sau „Descoperă” (Investitor).
  const [projectOwn,setProjectOwn]=useState<Record<string,boolean>>({});
@@ -205,14 +231,14 @@ export function AccountView({user,deps,route,nav,openDemo,recovery,endRecovery,b
  const openOther=(id:string)=>{markOwn(id,false);nav('project/'+id)};
  const viewedProject=route.startsWith('project/')?route.slice('project/'.length):null;
  const viewedOwn=viewedProject?projectOwn[viewedProject]:undefined;
- const isActive=(r:string)=>route===r||(r==='match'&&route.startsWith('people/'))||(r==='projects'&&(/^project(-new|-edit\/)/.test(route)||viewedOwn===true))
+ const isActive=(r:string)=>route===r||(r==='match'&&(route.startsWith('people/')||route==='match/cereri'))||(r==='projects'&&(/^project(-new|-edit\/)/.test(route)||viewedOwn===true))
   ||(viewedOwn===false&&((r==='match'&&mode!=='investor')||(r==='explore'&&mode==='investor')));
  const matchProfile={skills:profile?.skills??[],roles:profile?.desired_roles??[]};
- const switcher=<div className="segmented match-tabs" role="tablist" aria-label="Ce descoperi">{([['people','Oameni'],['projects','Proiecte']] as const).map(([id,label])=><button key={id} role="tab" aria-selected={matchView===id} className={matchView===id?'active':''} onClick={()=>setMatchView(id)}>{label}</button>)}</div>;
+ const switcher=<div className="segmented match-tabs" role="tablist" aria-label="Ce descoperi">{([['people','Oameni'],['projects','Proiecte'],['requests','Cereri']] as const).map(([id,label])=><button key={id} role="tab" aria-selected={matchView===id} className={matchView===id?'active':''} onClick={()=>{setMatchView(id);if(id==='requests')void refreshCollab()}}>{label}{id==='requests'&&pendingCount>0&&<span className="count-badge" aria-label={`${pendingCount} în așteptare`}>{pendingCount}</span>}</button>)}</div>;
 
  const header=<><button className="demo-pill" onClick={()=>setModal('account')}><i/> Cont real{profile?' · '+first:''}</button>{profile&&<button className="avatar" aria-label="Profil" onClick={()=>nav('profile')}><Avatar profile={person}/></button>}</>;
  const navItems=[['home',t.home,Home],[mode==='investor'?'explore':'projects',mode==='investor'?'Descoperă':t.projects,mode==='investor'?Compass:Layers],['match',t.match,Heart],['market',t.market,ShoppingBag],['ranking','Clasament',Trophy],['profile',t.profile,User]] as const;
- const bottom=profile&&!recovery?<nav className="bottom-nav">{navItems.map(([r,label,Icon])=><button key={r} className={isActive(r)?'active':''} onClick={()=>nav(r)}><Icon size={21}/><span>{label}</span></button>)}</nav>:undefined;
+ const bottom=profile&&!recovery?<nav className="bottom-nav">{navItems.map(([r,label,Icon])=><button key={r} className={isActive(r)?'active':''} onClick={()=>nav(r)}><span className="nav-icon"><Icon size={21}/>{r==='match'&&creatorMode&&pendingCount>0&&<span className="count-badge" aria-label={`${pendingCount} cereri primite în așteptare`}>{pendingCount}</span>}</span><span>{label}</span></button>)}</nav>:undefined;
 
  let body:ReactNode;
  if(recovery)body=<NewPassword auth={deps.auth} done={()=>{endRecovery();notify('Parola a fost schimbată.');nav('home')}}/>;
@@ -220,22 +246,24 @@ export function AccountView({user,deps,route,nav,openDemo,recovery,endRecovery,b
  else if(status==='error'||!account)body=<Empty>Profilul nu a putut fi încărcat.{loadError&&<><br/><small>{loadError.hint}</small><br/><small>Cod tehnic: {loadError.code}</small></>}<Button onClick={()=>void reload()}>Încearcă din nou</Button><Button secondary onClick={signOut}>Ieși din cont</Button></Empty>;
  else if(!profile)body=<CompleteProfile account={deps.account} done={async()=>{await reload();notify('Profil creat.');nav('home')}} signOut={signOut}/>;
  else if(route==='home')body=<><Heading title={`Bună, ${first} 👋`} eyebrow={mode==='investor'?'O NOUĂ ZI. NOI POSIBILITĂȚI.':'SPAȚIUL TĂU DE CREȘTERE'}/><p className="intro">Contul tău real este activ. Profilul și rolurile sunt salvate în siguranță, separat de datele demo.</p>
-  <div className="notice">Cont real: profil, fotografie, roluri și setări.{creatorMode?' În modul Creator: „Proiectele mele” (ciorne private și proiecte publicate) și Match → oameni și proiecte de descoperit.':investorMode?' În modul Investitor: „Descoperă” arată proiectele publicate.':''} Cererile de colaborare, interesul investitorilor, Marketplace-ul și clasamentul pentru conturile reale urmează. Până atunci le poți explora în modul demo, cu date fictive.</div>
-  <div className="quick-grid">{creatorMode&&<Quick name="Proiectele mele" icon={<Layers size={20}/>} onClick={()=>nav('projects')}/>}{creatorMode&&<Quick name="Descoperă oameni" icon={<Heart size={20}/>} onClick={()=>{setMatchView('people');nav('match')}}/>}{creatorMode&&<Quick name="Descoperă proiecte" icon={<Compass size={20}/>} onClick={()=>{setMatchView('projects');nav('match')}}/>}{investorMode&&<Quick name="Descoperă proiecte" icon={<Compass size={20}/>} onClick={()=>nav('explore')}/>}<Quick name="Profilul tău" icon={<User size={20}/>} onClick={()=>nav('profile')}/><Quick name="Editează profilul" icon={<SlidersHorizontal size={20}/>} onClick={()=>nav('settings')}/><Quick name="Explorează demo-ul" icon={<Sparkles size={20}/>} onClick={()=>openDemo('home')}/></div></>;
+  <div className="notice">Cont real: profil, fotografie, roluri și setări.{creatorMode?' În modul Creator: „Proiectele mele” (ciorne private și proiecte publicate), Match → oameni și proiecte de descoperit și Cereri (invitații, solicitări de alăturare și Match-uri).':investorMode?' În modul Investitor: „Descoperă” arată proiectele publicate.':''} Interesul investitorilor, Marketplace-ul și clasamentul pentru conturile reale urmează. Până atunci le poți explora în modul demo, cu date fictive.</div>
+  <div className="quick-grid">{creatorMode&&<Quick name="Proiectele mele" icon={<Layers size={20}/>} onClick={()=>nav('projects')}/>}{creatorMode&&<Quick name="Descoperă oameni" icon={<Heart size={20}/>} onClick={()=>{setMatchView('people');nav('match')}}/>}{creatorMode&&<Quick name="Descoperă proiecte" icon={<Compass size={20}/>} onClick={()=>{setMatchView('projects');nav('match')}}/>}{creatorMode&&<Quick name={pendingCount?`Cereri (${pendingCount} noi)`:'Cereri și Match-uri'} icon={<Check size={20}/>} onClick={()=>openRequests(pendingCount?'received':undefined)}/>}{investorMode&&<Quick name="Descoperă proiecte" icon={<Compass size={20}/>} onClick={()=>nav('explore')}/>}<Quick name="Profilul tău" icon={<User size={20}/>} onClick={()=>nav('profile')}/><Quick name="Editează profilul" icon={<SlidersHorizontal size={20}/>} onClick={()=>nav('settings')}/><Quick name="Explorează demo-ul" icon={<Sparkles size={20}/>} onClick={()=>openDemo('home')}/></div></>;
  else if(route==='profile')body=<><Heading title={'Oamenii fac\ndiferența.'} eyebrow="PROFILUL TĂU"/><div className="profile-card panel"><div className="large-avatar"><Avatar profile={person}/></div><h2>{profile.display_name}</h2>{roles.map(r=><span className="tag" key={r}>{roleLabel[r]}</span>)} <span className="tag">Cont real</span><p>{profile.bio||'Adaugă o descriere profesională din Setări.'}</p>{roles.includes('creator')&&<ParticipationSummary value={storedParticipation(profile)}/>}{(profile.city||profile.company)&&<small>{[profile.city,profile.company].filter(Boolean).join(' · ')}</small>}</div>
   <div className="quick-grid"><Quick name="Editează profilul" icon={<User size={20}/>} onClick={()=>nav('settings')}/><Quick name="Preferințe și contact" icon={<SlidersHorizontal size={20}/>} onClick={()=>nav('settings')}/></div>
   <RolesPanel both={both} mode={mode} missing={missing} setMode={setMode} askActivate={()=>setModal('role')}/>
   <button className="settings-row" onClick={()=>openDemo('home')}>Deschide modul demo <ArrowUpRight size={18}/></button><button className="settings-row" onClick={signOut}><LogOut size={18}/> Ieși din cont</button></>;
- else if(route==='settings')body=<><Heading title="Profil și preferințe" eyebrow={mode==='investor'?'CONT INVESTITOR':'CONT CREATOR'}/><ProfileSettings user={user} account={account} api={deps.account} investor={roles.includes('investor')} creator={roles.includes('creator')} saved={async()=>{await reload();notify('Profil și preferințe salvate.');nav('profile')}} photoSaved={()=>{notify('Fotografia de profil a fost salvată.');void reload(true)}}/><RolesPanel both={both} mode={mode} missing={missing} setMode={setMode} askActivate={()=>setModal('role')}/></>;
- else if(route==='match'&&creatorMode)body=null; // afișată mai jos, păstrată între navigări
+ else if(route==='settings')body=<><Heading title="Profil și preferințe" eyebrow={mode==='investor'?'CONT INVESTITOR':'CONT CREATOR'}/><ProfileSettings user={user} account={account} api={deps.account} investor={roles.includes('investor')} creator={roles.includes('creator')} pendingJoin={pendingAsMember(collab.data)} saved={async()=>{await reload();if(isCreator)void refreshCollab();notify('Profil și preferințe salvate.');nav('profile')}} photoSaved={()=>{notify('Fotografia de profil a fost salvată.');void reload(true)}}/><RolesPanel both={both} mode={mode} missing={missing} setMode={setMode} askActivate={()=>setModal('role')}/></>;
+ else if((route==='match'||route==='match/cereri')&&creatorMode)body=matchView==='requests'?<RequestsView state={collab} tab={collabTab} setTab={setCollabTab} ctx={collabCtx} nav={nav} switcher={switcher}/>:null; // afișată mai jos, păstrată între navigări
  else if(route==='explore'&&investorMode)body=null; // idem
  else if(route==='explore'&&creatorMode)body=<Empty>În modul Creator, proiectele publicate se descoperă din Match → Proiecte.<Button onClick={()=>{setMatchView('projects');nav('match')}}>Mergi la Match → Proiecte</Button></Empty>;
  else if(route==='projects'&&creatorMode)body=<MyProjects key={user.id} api={deps.projects} userId={user.id} nav={nav}/>;
  else if(route==='project-new'&&roles.includes('creator'))body=<ProjectEditor key="project-new" api={deps.projects} userId={user.id} id={null} nav={nav} notify={notify}/>;
  // Editorul rămâne deschis și dacă modul se schimbă în timpul editării (modul este doar o preferință de interfață; drepturile sunt verificate în baza de date).
  else if(route.startsWith('project-edit/')&&roles.includes('creator')){const [pid,step]=route.slice('project-edit/'.length).split('/');body=<ProjectEditor key={'project-edit/'+pid} api={deps.projects} userId={user.id} id={pid} nav={nav} notify={notify} startStep={step==='pas-6'?5:0}/>}
- else if(route.startsWith('project/'))body=<ProjectPage key={route} api={deps.projects} userId={user.id} id={route.slice('project/'.length)} nav={nav} notify={notify} onOwner={own=>markOwn(route.slice('project/'.length),own)} onFind={creatorMode?findCollaborators:undefined}/>;
- else if(route.startsWith('people/'))body=<PersonProfile key={route} api={deps.people} id={route.slice('people/'.length)} back={()=>nav('match')}/>;
+ else if(route.startsWith('project/'))body=<ProjectPage key={route} api={deps.projects} userId={user.id} id={route.slice('project/'.length)} nav={nav} notify={notify} onOwner={own=>markOwn(route.slice('project/'.length),own)} onFind={creatorMode?findCollaborators:undefined}
+  collab={creatorMode?b=>b.project.owner_id===user.id?<OwnProjectRequests project={b.project} data={collab.data} nav={nav}/>:<JoinProject project={b.project} owner={b.owner?.display_name??'proprietar'} data={collab.data} wantsToJoin={!!profile?.wants_to_join} userId={user.id} ctx={collabCtx} nav={nav} profileChanged={()=>reload(true)}/>:undefined}/>;
+ else if(route.startsWith('people/'))body=<PersonProfile key={route} api={deps.people} id={route.slice('people/'.length)} back={()=>nav('match')}
+  actions={creatorMode?p=>p.id===user.id?null:<PersonCollab person={{id:p.id,name:p.display_name,canJoin:p.wants_to_join&&p.roles.includes('creator')}} data={collab.data} ownProjects={myProjects} preselect={peopleProject} ctx={collabCtx} nav={nav}/>:undefined}/>;
  else if(route==='projects')body=<><Heading title="Proiectele tale" eyebrow="PORTOFOLIU CREATOR"/>{roles.includes('creator')
   ?<Empty>„Proiectele mele” fac parte din modul Creator. Schimbarea modului nu modifică proiectele tale.<Button onClick={()=>setMode('creator')}>Treci în modul Creator</Button></Empty>
   :<Empty>Pentru a crea și publica proiecte, activează rolul Creator pe același cont.<Button onClick={()=>setModal('role')}>Activează rolul Creator</Button></Empty>}</>;
@@ -249,6 +277,7 @@ export function AccountView({user,deps,route,nav,openDemo,recovery,endRecovery,b
   {creatorMode&&profile&&status==='ready'&&!recovery&&projectsSeen.current&&<div hidden={route!=='match'||matchView!=='projects'}><DiscoverProjects api={deps.discoverProjects} selfId={user.id} role="creator" open={openOther} nav={nav} visible={route==='match'&&matchView==='projects'} switcher={switcher} profile={matchProfile}/></div>}
   {investorMode&&profile&&status==='ready'&&!recovery&&exploreSeen.current&&<div hidden={route!=='explore'}><DiscoverProjects api={deps.discoverProjects} selfId={user.id} role="investor" open={openOther} nav={nav} visible={route==='explore'}/></div>}
   {body}
+  {matchNotice&&<MatchModal notice={matchNotice} close={()=>setMatchNotice(null)} open={()=>{setMatchNotice(null);openRequests('matches')}}/>}
   {toast&&<div className="toast" role="status"><Check size={18}/>{toast}</div>}
   {modal==='account'&&<Modal title="Contul tău" onClose={()=>setModal(null)}><p><strong>{profile?.display_name??'Profil necompletat'}</strong><br/><small>{user.email}</small></p>{both&&mode&&<><p className="caption">Mod de utilizare</p><ModeSwitch mode={mode} setMode={setMode}/></>}<p className="caption">Conturile demo sunt fictive și separate. Schimbarea contului demo nu afectează contul tău real.</p><Button secondary onClick={()=>{setModal(null);openDemo('home')}}>Deschide modul demo</Button><Button onClick={()=>{setModal(null);signOut()}}>Ieși din cont</Button></Modal>}
   {modal==='role'&&missing&&<ActivateRole role={missing} api={deps.account} userId={user.id} close={()=>setModal(null)} done={async()=>{setModal(null);await reload();setMode(missing);notify(`Rolul ${roleLabel[missing]} a fost activat.`)}}/>}
@@ -285,7 +314,7 @@ function NewPassword({auth,done}:{auth:AuthApi;done:()=>void}){
  return <><Heading title={'Alege o\nparolă nouă.'} eyebrow="RESETAREA PAROLEI"/><form className="panel" onSubmit={submit} noValidate><Input label="Parolă nouă (minimum 10 caractere)" type="password" value={password} onChange={setPassword} autoComplete="new-password"/><Input label="Confirmă parola nouă" type="password" value={confirm} onChange={setConfirm} autoComplete="new-password"/>{error&&<p className="error" role="alert">{error}</p>}<Button type="submit" disabled={busy}>{busy?'Se salvează…':'Salvează parola'}</Button></form></>;
 }
 
-function ProfileSettings({user,account,api,investor,creator,saved,photoSaved}:{user:SessionUser;account:Account;api:AccountApi;investor:boolean;creator:boolean;saved:()=>Promise<void>;photoSaved?:()=>void}){
+function ProfileSettings({user,account,api,investor,creator,pendingJoin=0,saved,photoSaved}:{user:SessionUser;account:Account;api:AccountApi;investor:boolean;creator:boolean;pendingJoin?:number;saved:()=>Promise<void>;photoSaved?:()=>void}){
  const [form,setForm]=useState<ProfileForm>(()=>formFromAccount(account));
  const [photo,setPhoto]=useState<PhotoChange>({kind:'keep'}),[photoBusy,setPhotoBusy]=useState(false);
  const [uploaded,setUploaded]=useState<string>(); // fotografia încadrată, deja încărcată din fereastra de încadrare
@@ -299,12 +328,13 @@ function ProfileSettings({user,account,api,investor,creator,saved,photoSaved}:{u
   <h3>Profil public</h3><p className="caption">Vizibil doar utilizatorilor autentificați BuildIT.</p>
   <Field label="Nume" value={form.display_name} onChange={set('display_name')}/><Field label="Descriere profesională" type="textarea" value={form.bio} onChange={set('bio')}/><Field label="Locație" value={form.city} onChange={set('city')}/><Field label="Companie" value={form.company} onChange={set('company')}/><Field label="Industrie de interes" value={form.industries} options={['',...industries]} onChange={set('industries')}/><Field label="Obiective și interese" type="textarea" value={form.objectives} onChange={set('objectives')}/>
   {creator&&<ParticipationFields value={form.participation} onChange={set('participation')}/>}
+  {creator&&!!account.profile?.wants_to_join&&!form.participation.join&&pendingJoin>0&&<p className="notice" role="status">Ai {pendingJoin===1?'o cerere':`${pendingJoin} cereri`} în așteptare pentru a te alătura unui proiect (invitații primite sau solicitări trimise). La salvare, {pendingJoin===1?'aceasta se închide':'acestea se închid'} automat, iar profilul tău nu mai apare în „Descoperă oameni”.</p>}
   <h3>Date private</h3><p className="caption">Vizibile doar ție.</p>
   <label className="field"><span>Email cont</span><input type="email" value={user.email} readOnly aria-readonly="true"/></label>
   <Field label="Link adițional" value={form.link} onChange={set('link')}/><p className="caption">Opțional — profil LinkedIn, portofoliu profesional sau site web.</p>
   {investor&&<><Field label="Buget minim (€)" value={form.investor_min_budget} onChange={set('investor_min_budget')}/><Field label="Buget maxim (€)" value={form.investor_max_budget} onChange={set('investor_max_budget')}/><Field label="Stadiu preferat" value={form.investor_stage} options={['',...stages]} onChange={set('investor_stage')}/></>}
   <h3>Vizibilitate după Match</h3><Toggle label="Arată emailul după confirmare" checked={form.show_email_after_match} onChange={()=>set('show_email_after_match')(!form.show_email_after_match)}/><Toggle label="Arată linkul adițional după confirmare" checked={form.show_link_after_match} onChange={()=>set('show_link_after_match')(!form.show_link_after_match)}/>
-  <p className="caption">Implicit, contactul rămâne ascuns. Preferințele vor fi aplicate când Match-ul va fi disponibil pentru conturile reale.</p>
+  <p className="caption">Implicit, contactul rămâne ascuns. Dacă activezi o opțiune, emailul sau linkul tău apar doar persoanelor cu care ai un Match activ. Poți retrage acordul oricând; încheierea unei conexiuni oprește și ea afișarea.</p>
   {error&&<p role="alert" className="error">{error}</p>}<Button type="submit" disabled={busy||photoBusy}>{busy?'Se salvează…':'Salvează modificările'}</Button></form>;
 }
 

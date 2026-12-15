@@ -1,7 +1,8 @@
 # Propunere · Etapa 7 — Cereri de colaborare și Match reciproc
 
-Stare: **propunere, neimplementată** (15 decembrie 2026, ramura PR #2). Nu s-a aplicat nicio migrare
-și nu s-au modificat date. Pornește de la regulile din
+Stare: **implementată** pe ramura PR #2 (15 decembrie 2026), cu deciziile D1–D6 aprobate. Ghidul
+implementării: [etapa-7-cereri-colaborare.md](etapa-7-cereri-colaborare.md). Textul de mai jos este
+propunerea inițială, păstrată pentru istoric. Pornește de la regulile din
 [reguli-etapa-7-cereri-colaborare.md](reguli-etapa-7-cereri-colaborare.md) și de la cele 13 decizii
 de produs deja stabilite. Doar deciziile din **secțiunea 9** au nevoie de acordul tău.
 

@@ -23,3 +23,20 @@
 .project-needs{font-size:13px;margin:4px 0 6px;overflow-wrap:anywhere}.project-picker .caption{margin:4px 0 0}
 p.project-picker .text-button,.find-people .text-button{display:inline;padding:0}
 .find-people{margin:6px 0 16px}.find-people .caption{margin-top:6px}
+/* Etapa 7 · Cereri de colaborare și Match */
+.count-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;margin-left:6px;border-radius:9px;background:var(--blue);color:#fff;font-size:10px;font-weight:700;line-height:1}
+.nav-icon{position:relative;display:inline-flex}.nav-icon .count-badge{position:absolute;top:-6px;right:-12px;margin:0}
+.match-tabs button{display:inline-flex;align-items:center;justify-content:center}
+.request-tabs{margin:12px 0 4px}.request-tabs button{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.request-card{margin:10px 0;min-width:0}.request-card .caption{margin:6px 0;overflow-wrap:anywhere}.request-card .actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.request-card .actions .btn{flex:1;min-width:120px;margin:0}
+.request-card .text-button{padding:0;display:inline}.request-card.ended{opacity:.8}
+.request-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.request-head .tag{white-space:normal}
+.request-person{display:inline-flex;align-items:center;gap:10px;min-width:0;text-align:left;padding:0}.request-person strong{overflow-wrap:anywhere}.request-person .avatar{width:36px;height:36px;flex:none}
+.request-message{margin:8px 0;padding:8px 12px;border-left:2px solid var(--blue);background:#ffffff06;border-radius:0 8px 8px 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+.contact-list{list-style:none;padding:0;margin:8px 0;display:grid;gap:6px}.contact-list li{display:flex;align-items:center;gap:6px;min-width:0}.contact-list a{overflow-wrap:anywhere;color:#9cc0ff}
+.history-title{margin:22px 0 4px;font-size:13px;color:#b7c5dc}
+.match-celebration{text-align:center;padding:8px 0 4px}.match-celebration svg{color:#ff5c8a}.match-celebration p{font-size:15px}
+.person-collab,.join-project{margin:14px 0}.person-collab .text-button,.join-project .text-button{padding:0;display:inline}.pair-states{margin:0 0 10px;padding-left:18px}.pair-states li{margin:4px 0;overflow-wrap:anywhere}
+.join-project .notice p{margin:0 0 6px}.join-project .actions{display:flex;flex-wrap:wrap;gap:8px}.join-project .actions .btn{flex:1;min-width:120px;margin:0}
+.field .counter{display:block;text-align:right;color:var(--muted);font-size:11px;margin-top:4px}.field .counter.over{color:#ff7a7a}
+.own-requests .text-button{padding:0;display:inline}

@@ -103,7 +103,7 @@ function ProjectPicker({choice,project}:{choice:ProjectChoice;project:ProjectNee
   <label className="field"><span>Găsește oameni pentru</span><select value={choice.value??''} onChange={e=>choice.onChange(e.target.value||null)}>
    <option value="">Toți creatorii</option>{choice.options.map(p=><option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
   {project?<>{hasNeeds(project)&&<p className="project-needs"><strong>Proiectul caută:</strong> {needsText(project)}</p>}
-   <p className="caption">Apar creatorii care au cel puțin o competență sau un rol dorit comun cu proiectul (majusculele, diacriticele și spațiile de la capete nu contează), de la cele mai noi profiluri. Nu este o evaluare a compatibilității și nu trimite nicio cerere.</p></>
+   <p className="caption">Descoperă persoane care au cel puțin o competență sau un rol în comun cu proiectul tău.</p></>
    :<p className="caption">Alege un proiect publicat care caută Colegi sau Parteneri ca să vezi doar persoanele cu o competență sau un rol comun cu el.</p>}
  </div>;
 }
@@ -172,14 +172,14 @@ function PersonCardView({person,reason,onOpen}:{person:PersonCard;reason?:string
 }
 
 /** Profilul public al altei persoane (doar câmpuri publice). */
-export function PersonProfile({api,id,back}:{api:PeopleApi;id:string;back:()=>void}){
+export function PersonProfile({api,id,back,actions}:{api:PeopleApi;id:string;back:()=>void;actions?:(p:PublicPerson)=>ReactNode}){
  const [state,setState]=useState<{status:Status|'missing';person?:PublicPerson;error?:ErrorInfo}>({status:'loading'});
  const load=async()=>{setState({status:'loading'});try{const person=await api.person(id);setState(person?{status:'ready',person}:{status:'missing'})}catch(e){setState({status:'error',error:loadErrorInfo(e)})}};
  useEffect(()=>{void load()},[id]);
- return <PersonProfileView state={state} onRetry={()=>void load()} back={back}/>;
+ return <PersonProfileView state={state} onRetry={()=>void load()} back={back} actions={actions}/>;
 }
 
-export function PersonProfileView({state,onRetry,back}:{state:{status:Status|'missing';person?:PublicPerson;error?:ErrorInfo};onRetry:()=>void;back:()=>void}){
+export function PersonProfileView({state,onRetry,back,actions}:{state:{status:Status|'missing';person?:PublicPerson;error?:ErrorInfo};onRetry:()=>void;back:()=>void;actions?:(p:PublicPerson)=>ReactNode}){
  if(state.status==='loading')return <Empty>Se încarcă profilul…</Empty>;
  if(state.status==='error')return <Empty>Profilul nu a putut fi încărcat.{state.error&&<><br/><small>{state.error.hint}</small><br/><small>Cod tehnic: {state.error.code}</small></>}<Button onClick={onRetry}>Încearcă din nou</Button></Empty>;
  const p=state.person;
@@ -194,7 +194,7 @@ export function PersonProfileView({state,onRetry,back}:{state:{status:Status|'mi
    <Facts skills={participation.skills} roles={participation.roles} hours={participation.hours} all/>
    {(p.industries||p.objectives)&&<dl className="person-facts">{p.industries&&<><dt>Industrie de interes</dt><dd>{p.industries}</dd></>}{p.objectives&&<><dt>Obiective</dt><dd>{p.objectives}</dd></>}</dl>}
   </div>
-  <p className="notice">Contactul nu este afișat. Cererile de colaborare vor fi disponibile într-o etapă ulterioară; până atunci poți doar consulta profilul public.</p>
+  {actions?actions(p):<p className="notice">Contactul nu este afișat. Cererile de colaborare sunt disponibile în modul Creator.</p>}
   <Button secondary onClick={back}>Înapoi la Descoperă oameni</Button>
  </>;
 }

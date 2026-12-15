@@ -1,6 +1,6 @@
 // Proiecte reale: „Proiectele mele”, formularul în 6 pași și pagina proiectului.
 // Același aspect ca formularul din demo. Fără butoane pentru acțiuni care încă nu funcționează.
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Plus,ArrowUpRight,MapPin,Lock,Users} from 'lucide-react';
 import {Button,Heading,Section,Empty,Modal,Toggle} from '../ui';
 import {Avatar} from '../ProfilePhoto';
@@ -212,26 +212,26 @@ export function FindCollaborators({p,onFind,nav}:{p:PublicProject;onFind?:(id:st
  if(!onFind||!seeksPeople(p.looking_for))return null; // proiect care caută doar investiție: nimic nou
  if(p.status!=='published')return <p className="caption find-people">Publică proiectul ca să poți găsi colaboratori.</p>;
  if(!(p.sought_skills_public??[]).length&&!(p.sought_roles_public??[]).length)return <p className="caption find-people">Adaugă competențe sau roluri căutate ca să poți găsi colaboratori. <button type="button" className="text-button" onClick={()=>nav('project-edit/'+p.id+'/pas-6')}>Editează proiectul</button></p>;
- return <div className="find-people"><Button onClick={()=>onFind(p.id)}><Users size={17}/> Găsește colaboratori</Button><p className="caption">Arată creatorii care au cel puțin o competență sau un rol dorit comun cu proiectul. Nu trimite nicio cerere.</p></div>;
+ return <div className="find-people"><Button onClick={()=>onFind(p.id)}><Users size={17}/> Găsește colaboratori</Button><p className="caption">Descoperă persoane care au cel puțin o competență sau un rol în comun cu proiectul tău. Le poți invita din profilul lor.</p></div>;
 }
 
 // ---------------------------------------------------------------------------
 // Pagina proiectului
 // ---------------------------------------------------------------------------
-export function ProjectPage({api,userId,id,nav,notify,onOwner,onFind}:{api:ProjectsApi;userId:string;id:string;nav:(r:string)=>void;notify:(t:string)=>void;onOwner?:(own:boolean)=>void;onFind?:(id:string)=>void}){
+export function ProjectPage({api,userId,id,nav,notify,onOwner,onFind,collab}:{api:ProjectsApi;userId:string;id:string;nav:(r:string)=>void;notify:(t:string)=>void;onOwner?:(own:boolean)=>void;onFind?:(id:string)=>void;collab?:(b:ProjectBundle)=>ReactNode}){
  const [state,setState]=useState<{status:'loading'|'ready'|'missing'|'error';bundle?:ProjectBundle;error?:ErrorInfo}>({status:'loading'});
  const [modal,setModal]=useState<null|'unpublish'|'delete'>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const load=async()=>{setState({status:'loading'});try{const b=await api.get(id,userId);if(b)onOwner?.(b.project.owner_id===userId);setState(b?{status:'ready',bundle:b}:{status:'missing'})}catch(e){setState({status:'error',error:loadErrorInfo(e)})}};
  useEffect(()=>{void load()},[id]);
  const act=async(fn:()=>Promise<unknown>,ok:string,after?:()=>void)=>{if(busy)return;setBusy(true);setMessage('');try{await fn();setModal(null);notify(ok);if(after)after();else await load()}catch(e){setModal(null);const c=codeOf(e);setMessage(c==='PT409'?'Proiectul a fost modificat între timp, pe alt dispozitiv. Pagina a fost reîncărcată; verifică versiunea actuală.':projectErrorMessage(c));if(c==='PT409')await load()}finally{setBusy(false)}};
- return <ProjectPageView state={state} userId={userId} nav={nav} onFind={onFind} message={message} busy={busy} modal={modal} setModal={setModal} onRetry={()=>void load()}
+ return <ProjectPageView state={state} userId={userId} nav={nav} onFind={onFind} collab={collab} message={message} busy={busy} modal={modal} setModal={setModal} onRetry={()=>void load()}
   onPublish={b=>{const miss=publishMissing(formFromProject(b.project,b.priv));if(miss.length){setMessage(`Pentru publicare completează: ${miss.map(m=>m.text).join(', ')}.`);return}void act(()=>api.setStatus(b.project.id,b.project.updated_at,'published').then(()=>preferProjectsTab(userId,'published')),'Proiectul a fost publicat.')}}
   onUnpublish={b=>{void act(()=>api.setStatus(b.project.id,b.project.updated_at,'draft').then(()=>preferProjectsTab(userId,'draft')),'Proiectul a fost retras din publicare și este acum o ciornă privată.')}}
   onDelete={b=>{void act(()=>api.remove(b.project.id).then(()=>preferProjectsTab(userId,'draft')),'Ciorna a fost ștearsă definitiv.',()=>nav('projects'))}}/>;
 }
 
-export function ProjectPageView({state,userId,nav,onFind,message,busy,modal,setModal,onRetry,onPublish,onUnpublish,onDelete}:{
- state:{status:'loading'|'ready'|'missing'|'error';bundle?:ProjectBundle;error?:ErrorInfo};userId:string;nav:(r:string)=>void;onFind?:(id:string)=>void;message:string;busy:boolean;
+export function ProjectPageView({state,userId,nav,onFind,collab,message,busy,modal,setModal,onRetry,onPublish,onUnpublish,onDelete}:{
+ state:{status:'loading'|'ready'|'missing'|'error';bundle?:ProjectBundle;error?:ErrorInfo};userId:string;nav:(r:string)=>void;onFind?:(id:string)=>void;collab?:(b:ProjectBundle)=>ReactNode;message:string;busy:boolean;
  modal:null|'unpublish'|'delete';setModal:(m:null|'unpublish'|'delete')=>void;onRetry:()=>void;onPublish:(b:ProjectBundle)=>void;onUnpublish:(b:ProjectBundle)=>void;onDelete:(b:ProjectBundle)=>void}){
  if(state.status==='loading')return <Empty>Se încarcă proiectul…</Empty>;
  if(state.status==='error')return <Empty>Proiectul nu a putut fi încărcat.{state.error&&<><br/><small>{state.error.hint}</small><br/><small>Cod tehnic: {state.error.code}</small></>}<Button onClick={onRetry}>Încearcă din nou</Button></Empty>;
@@ -257,6 +257,7 @@ export function ProjectPageView({state,userId,nav,onFind,message,busy,modal,setM
    {p.status==='draft'&&<button className="text-button danger" onClick={()=>setModal('delete')} disabled={busy}>Șterge ciorna</button>}
   </div>}
   {message&&<p className="error" role="alert">{message}</p>}
+  {collab?.(b)}
   <SoughtSection p={p} priv={b.priv} own={own} finder={!!onFind}/>
   {own&&<FindCollaborators p={p} onFind={onFind} nav={nav}/>}
   {texts.map(([k,label])=><section className="panel" key={k}><h3>{label}</h3><p>{p[k]}</p></section>)}

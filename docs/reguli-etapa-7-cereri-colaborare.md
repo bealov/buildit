@@ -54,3 +54,5 @@ Notate, neimplementate: numărul de proiecte (din `projects`), de utilizatori (d
 `profile_roles`) și de Match-uri (din viitorul tabel de Match-uri, o dată per conexiune). Se vor expune
 doar totaluri, printr-o funcție dedicată, fără liste sau date pe persoane. Detaliile sunt în
 [propunere-etapa-6-colaboratori.md](propunere-etapa-6-colaboratori.md), secțiunea 7.
+
+Implementare (15 decembrie 2026): [etapa-7-cereri-colaborare.md](etapa-7-cereri-colaborare.md).

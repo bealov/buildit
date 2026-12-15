@@ -620,3 +620,81 @@ test('discover projects api: sought arrays mapped from the public copies only',a
  const r=await createDiscoverProjectsApi(client).discover('me','creator',defaultDiscoverFilters('creator'),null);
  assert.deepEqual(r.projects[0].sought_skills,['Design']);assert.deepEqual(r.projects[0].sought_roles,['cofondator']);
 });
+
+// ---------------------------------------------------------------------------
+// Etapa 7 · Cereri de colaborare și Match
+// ---------------------------------------------------------------------------
+import {createCollabApi,pairState,pendingAsMember,incomingPending,collabErrorMessage,messageProblem,statusText,contactText,endedText,MESSAGE_MAX,type CollabRequest,type CollabMatch} from '../src/real/collab.ts';
+
+const creq=(x:Partial<CollabRequest>={}):CollabRequest=>({id:'r',project_id:'p1',project_title:'Atelier',project_available:true,kind:'solicitare',incoming:false,other_id:'o',other_name:'Olga',other_avatar_path:null,message:'',status:'in_asteptare',close_reason:null,created_at:'2026-12-10T10:00:00Z',responded_at:null,retry_after:null,...x});
+const cmatch=(x:Partial<CollabMatch>={}):CollabMatch=>({id:'m',project_id:'p1',project_title:'Atelier',project_available:true,is_owner:false,other_id:'o',other_name:'Olga',other_avatar_path:null,via:'acceptare',first_matched_at:'2026-12-10T10:00:00Z',matched_at:'2026-12-10T10:00:00Z',ended_at:null,ended_by_me:null,retry_after:null,other_email:null,other_link:null,...x});
+const NOW=Date.parse('2026-12-15T12:00:00Z');
+
+test('collab api: calls the database functions with the expected arguments',async()=>{
+ const calls:{fn:string;args?:unknown}[]=[];const updates:unknown[]=[];
+ const client={
+  rpc:async(fn:string,args?:unknown)=>{calls.push({fn,args});return {data:fn==='send_collab_request'?[{request_id:'r1',request_status:'in_asteptare',match_id:null}]:fn==='respond_collab_request'?[{request_status:'acceptata',match_id:'m1'}]:[],error:null}},
+  from:(t:string)=>({update:(v:unknown)=>({eq:async(c:string,id:string)=>{updates.push({t,v,c,id});return {error:null}}})})
+ };
+ const api=createCollabApi(client as never);
+ assert.deepEqual(await api.send('p1',null,'  salut  '),{request_id:'r1',request_status:'in_asteptare',match_id:null});
+ assert.deepEqual(calls[0],{fn:'send_collab_request',args:{p_project:'p1',p_person:null,p_message:'salut'}});
+ await api.send('p1','u2','   ');assert.deepEqual(calls[1].args,{p_project:'p1',p_person:'u2',p_message:null});
+ assert.equal((await api.respond('r1',true)).match_id,'m1');assert.deepEqual(calls[2],{fn:'respond_collab_request',args:{p_request:'r1',p_accept:true}});
+ await api.withdraw('r1');assert.deepEqual(calls[3],{fn:'withdraw_collab_request',args:{p_request:'r1'}});
+ await api.end('m1');assert.deepEqual(calls[4],{fn:'end_collab_match',args:{p_match:'m1'}});
+ assert.deepEqual(await api.load(),{requests:[],matches:[]});
+ await api.enableJoin('me');assert.deepEqual(updates[0],{t:'profiles',v:{wants_to_join:true},c:'id',id:'me'});
+});
+
+test('collab api: database errors are thrown, not swallowed',async()=>{
+ const client={rpc:async()=>({data:null,error:{code:'PT423',message:'Cererea a fost refuzată. O poți trimite din nou după 14.01.2027.'}})};
+ await assert.rejects(createCollabApi(client as never).send('p1'),(e:{code:string})=>e.code==='PT423');
+});
+
+test('collab: pair state covers match, pending (both directions), refusal and ended connection',()=>{
+ assert.equal(pairState(null,'p1','o').kind,'none');
+ assert.equal(pairState({requests:[],matches:[cmatch()]},'p1','o').kind,'match');
+ assert.equal(pairState({requests:[],matches:[cmatch()]},'p2','o').kind,'none','alt proiect: Match distinct');
+ assert.equal(pairState({requests:[creq()],matches:[]},'p1','o').kind,'sent');
+ assert.equal(pairState({requests:[creq({incoming:true})],matches:[]},'p1','o').kind,'received');
+ const refused=pairState({requests:[creq({status:'refuzata',retry_after:'2027-01-10T00:00:00Z'})],matches:[]},'p1','o',NOW);
+ assert.deepEqual(refused,{kind:'blocked',until:'2027-01-10T00:00:00Z',reason:'refuz'});
+ assert.equal(pairState({requests:[creq({status:'refuzata',retry_after:'2026-12-01T00:00:00Z'})],matches:[]},'p1','o',NOW).kind,'none','după 30 de zile');
+ assert.equal(pairState({requests:[creq({status:'refuzata',incoming:true})],matches:[]},'p1','o',NOW).kind,'none','refuzul dat de mine nu mă blochează');
+ assert.equal(pairState({requests:[creq({status:'retrasa'})],matches:[]},'p1','o',NOW).kind,'none','retragerea nu blochează');
+ assert.equal(pairState({requests:[],matches:[cmatch({ended_at:'2026-12-14T00:00:00Z',ended_by_me:false,retry_after:'2027-01-13T00:00:00Z'})]},'p1','o',NOW).kind,'blocked');
+ assert.equal(pairState({requests:[],matches:[cmatch({ended_at:'2026-12-14T00:00:00Z',ended_by_me:true})]},'p1','o',NOW).kind,'none','cine a încheiat poate trimite');
+});
+
+test('collab: counts for the badge and for the settings warning',()=>{
+ const d={requests:[creq({incoming:true}),creq({id:'2',incoming:true,status:'refuzata'}),creq({id:'3',kind:'invitatie',incoming:true}),creq({id:'4',kind:'solicitare'}),creq({id:'5',kind:'invitatie'})],matches:[]};
+ assert.equal(incomingPending(d).length,2);
+ // Se închid la debifarea „Vreau să mă alătur”: invitația primită (3) și solicitarea trimisă (4), nu cererile pentru proiectele proprii.
+ assert.equal(pendingAsMember(d),2);
+ assert.equal(pendingAsMember(null),0);
+});
+
+test('collab: messages and texts',()=>{
+ assert.equal(messageProblem('a'.repeat(MESSAGE_MAX)),null);
+ assert.equal(messageProblem('  '+'a'.repeat(MESSAGE_MAX)+'  '),null,'spațiile de la capete nu se numără');
+ assert.ok(messageProblem('a'.repeat(MESSAGE_MAX+1)));
+ assert.match(collabErrorMessage({code:'PT423',message:'Poți trimite din nou după 14.01.2027.'}),/14\.01\.2027/);
+ assert.match(collabErrorMessage({code:'PT429'}),/limita/);
+ assert.match(collabErrorMessage({code:'PT412'}),/Vreau să mă alătur/);
+ assert.match(collabErrorMessage({code:'PGRST202'}),/20261220000000_collab_requests\.sql/);
+ assert.match(statusText(creq({status:'inchisa',close_reason:'persoana_indisponibila'})),/persoana nu mai caută/);
+ assert.equal(statusText(creq({status:'retrasa'})),'Retrasă de tine');
+ assert.match(contactText(cmatch()),/nu a ales să își afișeze/);
+ assert.equal(contactText(cmatch({other_email:'o@x.invalid'})),'');
+ assert.match(contactText(cmatch({ended_at:'2026-12-14T00:00:00Z',other_email:'o@x.invalid'})),/nu mai sunt afișate/);
+ assert.match(endedText(cmatch({ended_at:'2026-12-14T00:00:00Z',ended_by_me:true})),/de tine/);
+});
+
+test('collab migration: rules are enforced in the database, not only in the app',()=>{
+ const sql=readFileSync(new URL('../supabase/migrations/20261220000000_collab_requests.sql',import.meta.url),'utf8');
+ for(const t of ['enable row level security','collab_requests_one_pending','pg_advisory_xact_lock',"interval '30 days'",'>= 20','>= 30','char_length(v_msg) > 500','show_email_after_match','m.ended_at is null'])assert.ok(sql.includes(t),t);
+ assert.ok(!/grant\s+(insert|update|delete)[^;]*collab_/i.test(sql),'fără scrieri directe în tabele');
+ assert.ok(!/service_role/.test(sql),'fără service_role');
+ assert.ok(/revoke all on function public\.send_collab_request[^;]*anon/.test(sql),'vizitatorii nu pot trimite');
+});
