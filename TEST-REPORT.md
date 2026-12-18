@@ -922,17 +922,26 @@ Rularea a fost reverificată în GitHub pe 18 decembrie 2026: este cea mai recen
 
 #### Manual pe buildit-dev și Vercel Preview (raportat de utilizator, 18 decembrie 2026)
 
-- Ambele migrări au fost aplicate în SQL Editor, iar interogările de verificare au returnat rezultatele
-  așteptate:
-  - etapa 8: `4 | 9 | true | true | 1 | 3`;
-  - etapa 9: rezultatul așteptat din ghid (`1 | true | 2 | true | 2 | 0` înainte de acordarea dreptului de
-    administrator, `… | 1` după).
-- Contul dedicat de administrator a fost creat.
-- Autentificarea cu acest cont funcționează, iar panoul afișează statisticile.
+Interogările de verificare din SQL Editor (rezultate raportate de utilizator):
+- etapa 8: `4 | 9 | true | true | 1 | 3` (rezultatul așteptat);
+- etapa 9: `1 | true | 2 | true | 2 | 1` (rezultatul așteptat după acordarea dreptului de administrator:
+  un singur administrator).
+
+Contul dedicat de administrator a fost creat și testat. Autentificarea funcționează, iar panoul afișează:
+
+| Categorie | Valori raportate | Coerență |
+|---|---|---|
+| Utilizatori | 4 înregistrați · 3 Creatori · 4 Investitori · 3 cu ambele roluri | 3 + 4 − 3 = 4: fiecare utilizator numărat o singură dată; administratorul nu este inclus |
+| Proiecte | 6 existente · 4 publicate · 2 ciorne | 4 + 2 = 6 |
+| Match-uri între Creatori | 2 · 1 activ · 1 încheiat | istoricul este inclus |
+| Conexiuni cu Investitori | 0 | coerent: testul automat nu creează Match-uri |
 
 Neconfirmate încă:
-- verificarea automată a contului de administrator: rularea a avut loc înainte de configurarea contului, iar
-  secretele opționale `BUILDIT_TEST_ADMIN_*` nu sunt folosite în rularea #50381984453;
+- verificarea automată a contului de administrator: **amânată intenționat**, deoarece secretele opționale
+  `BUILDIT_TEST_ADMIN_*` nu se configurează momentan. Verificarea apare ca „omis”. Accesul administratorului
+  este confirmat manual (mai sus), iar refuzul pentru A, B și C este confirmat automat;
 - pașii manuali 1–12 ai etapei 8 (testare în curs);
-- pașii manuali 1 și 3–6 ai etapei 9: valorile pe categorii, istoricul, aspectul pe telefon și
-  „Acces restricționat” pentru un cont obișnuit.
+- pașii manuali ai etapei 9:
+  - 1: „Acces restricționat” pentru un cont obișnuit;
+  - 4: istoricul după încheierea unei conexiuni;
+  - 5: aspectul pe telefon.
