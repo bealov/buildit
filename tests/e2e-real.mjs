@@ -1180,11 +1180,27 @@ try{
   await logout8();await login(users.C);await page.getByRole('heading',{name:/Bună, Cora/}).waitFor();
   await page.evaluate(id=>{location.hash='people/'+id},users.B.id);await page.getByRole('heading',{name:'Bogdan Ionescu',level:2}).waitFor();
   await page.getByText('propunerea a fost refuzată; o poți trimite din nou după',{exact:false}).waitFor();
-  // Bogdan își retrage acordul → nu mai apare în listă
-  db.profiles[users.B.id].open_to_proposals=false;
+  // O propunere nouă (alt proiect) rămâne în așteptare
+  await page.getByRole('button',{name:'Propune proiectul'}).click();
+  await dlg().getByLabel('Proiect').selectOption({label:'Grădină urbană'});await dlg().getByRole('button',{name:'Trimite propunerea'}).click();
+  await page.locator('.pair-states',{hasText:'«Grădină urbană»: propunere trimisă, în așteptare'}).waitFor();
+  const pend=db.invest_requests.find(q=>q.kind==='propunere'&&q.project_id==='dp-gradina');assert.equal(pend.status,'in_asteptare');
+  // Bogdan își retrage acordul din Setări: confirmare explicită, propunerea se închide automat, iar el nu mai apare în listă
+  await logout8();await login(users.B);await page.getByRole('heading',{name:/Bună, Bogdan/}).waitFor();
+  await page.locator('.bottom-nav .count-badge').getByText('1').waitFor();
+  await page.evaluate(()=>{location.hash='settings'});await page.getByRole('heading',{name:'Propuneri de la Creatori'}).waitFor();
+  await page.getByLabel('Accept propuneri de la Creatori').click();
+  await dlg().getByText('Ai o propunere în așteptare de la creatori',{exact:false}).waitFor();
+  await noOverflow8('confirmarea retragerii acordului');
+  assert.equal(db.profiles[users.B.id].open_to_proposals,true,'nimic nu se schimbă înainte de confirmare');
+  await dlg().getByRole('button',{name:'Nu mai accept propuneri'}).click();
+  await page.waitForFunction(()=>document.querySelector('.proposals-setting input')?.checked===false);
+  assert.equal(db.profiles[users.B.id].open_to_proposals,false);
+  assert.equal(pend.status,'inchisa');assert.equal(pend.close_reason,'persoana_indisponibila');
+  await logout8();await login(users.C);await page.getByRole('heading',{name:/Bună, Cora/}).waitFor();
   await page.getByRole('button',{name:'Match',exact:true}).click();await page.getByRole('tablist',{name:'Ce descoperi'}).getByRole('tab',{name:'Investitori'}).click();
-  await page.getByRole('button',{name:'Actualizează lista'}).click().catch(()=>{});
-  await page.waitForFunction(()=>!document.querySelector('.people-grid')?.innerText.includes('Bogdan Ionescu'));
+  await page.getByText('Niciun investitor nu acceptă propuneri directe',{exact:false}).waitFor();
+  assert.ok(!(await text()).includes('Bogdan Ionescu'),'investitorul nu mai apare în listă');
   await logout8();await login(users.A);await page.getByRole('heading',{name:/Bună, Ana/}).waitFor();
   for(const id of Object.keys(db.projects).filter(k=>k.startsWith('dp-'))){delete db.projects[id];delete db.project_private[id];delete db.project_offers[id]}
   db.invest_requests.length=0;db.invest_matches.length=0;db.saved_projects.length=0;

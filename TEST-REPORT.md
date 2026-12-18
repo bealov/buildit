@@ -1026,3 +1026,72 @@ Match-ului (pasul 7); „Ieși din cont” din panoul de administrare.
 
 Interfața nu a fost modificată. Observațiile de UX vor fi discutate separat, într-o etapă dedicată
 redesignului.
+
+### Verificări manuale suplimentare · etapa 8 (raportate de utilizator, 18 decembrie 2026)
+
+1. **Retragerea acordului:**
+   - propunerea pentru EcoBox s-a închis automat după dezactivarea opțiunii „Accept propuneri de la Creatori”,
+     iar motivul apare în istoric;
+   - investitorul a dispărut din lista Investitorilor;
+   - Match-ul StudyMate a rămas activ, inclusiv cu datele de contact permise;
+   - **neconfirmat explicit:** confirmarea afișată înainte de dezactivare.
+2. **Refuzul unei propuneri:**
+   - după reactivarea opțiunii, propunerea pentru EcoBox a putut fi retrimisă; investitorul a refuzat-o;
+   - Creatorul a văzut restricția până la 17 ianuarie 2027 (30 de zile, corect);
+   - retrimiterea efectivă a fost blocată.
+3. **Oferta incompletă:**
+   - butonul de salvare era dezactivat în formularul fără ofertă;
+   - previzualizarea ofertei și avertismentul au fost verificate anterior;
+   - **neconfirmat separat:** mesajul de eroare pentru oferta incompletă.
+4. **Confidențialitatea interesului (E7):** proprietarul vede numărul investitorilor interesați; investitorul
+   care vizualizează proiectul nu vede indicatorul.
+5. **Filtrele din Oportunități:** sumele minimă și maximă, „Investiție de stabilit”, tipul ofertei și
+   resetarea funcționează.
+6. **Descoperă pentru Investitor:** apar proiectele publicate, iar „Vezi oportunitățile” duce la
+   Match → Oportunități.
+7. **iPhone:** Oportunitățile, filtrele, formularul ofertei și ferestrele „Sunt interesat” și „Propune
+   proiectul” încap pe ecran, fără probleme de afișare.
+8. Nota din fereastra Match-ului („nu reprezintă o investiție și nu creează obligații”) a fost verificată
+   anterior.
+
+Cu acestea, toți pașii manuali 2–12 ai etapei 8 sunt acoperiți. Pasul 1 nu se mai aplică. Rămân două
+detalii neconfirmate explicit (punctele 1 și 3), analizate mai jos.
+
+#### Analiza celor două puncte neconfirmate
+
+- **Butonul de salvare dezactivat (punctul 3)** este comportamentul prevăzut, nu o eroare. Pentru un proiect
+  publicat, „Salvează modificările” este activ doar după o modificare; fără modificări nu are ce salva. După
+  orice modificare, salvarea fără ofertă afișează lista câmpurilor lipsă.
+  - Regula este impusă în baza de date și a fost confirmată automat pe buildit-dev (PT428 prin API-ul găzduit).
+  - Mesajul din formular este verificat în testul E2E simulat.
+  - Verificarea manuală a mesajului este recomandată, dar nu indispensabilă.
+- **Confirmarea dinaintea dezactivării (punctul 1)** nu era acoperită de niciun test automat. Am adăugat-o în
+  testul E2E simulat. Testul verifică:
+  - apare fereastra „Nu mai accepți propuneri?” cu „Ai o propunere în așteptare de la creatori…”;
+  - nimic nu se schimbă înainte de confirmare;
+  - după confirmare, propunerea se închide cu motivul „persoana_indisponibila”;
+  - investitorul dispare din lista Investitorilor.
+
+  Rulat **local, pe serverul simulat**: 47 de pași trecuți la 360, 390 și 1366 px. Interfața nu a fost
+  modificată.
+- **Observație (minoră, nu a fost reprodusă manual):** confirmarea folosește lista de cereri încărcată în
+  aplicație. Dacă Setările sunt deschise imediat după autentificare sau după reîncărcarea paginii, înainte
+  ca lista să se încarce (sub o secundă), o dezactivare foarte rapidă poate sări peste confirmare.
+  - Efectul în baza de date rămâne corect (propunerile se închid, cu motivul vizibil în istoric).
+  - Se pierde doar avertismentul.
+  - Corecția propusă este mică: comutatorul stă inactiv până la încărcarea cererilor. Rămâne de stabilit
+    când se face.
+
+#### Concluzie pentru etapele 8 și 9
+
+Nu există probleme funcționale importante deschise:
+- **verificarea automată pe buildit-dev:** 200 trecute, 0 eșuate;
+- **verificările SQL:** confirmate;
+- **pașii manuali ai etapei 8:** 2–12 acoperiți;
+- **pașii manuali ai etapei 9:** 1–5 acoperiți.
+
+Rămân, fără caracter blocant:
+- confirmarea manuală a mesajului pentru oferta incompletă (recomandată);
+- confirmarea manuală a ferestrei dinaintea dezactivării (recomandată; acoperită acum de testul simulat);
+- observația minoră de mai sus;
+- verificarea automată a contului de administrator, amânată intenționat (fără secrete opționale).
