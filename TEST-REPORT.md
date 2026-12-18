@@ -917,4 +917,21 @@ Omise (6):
   B, „Potrivite cu profilul meu” pentru C);
 - verificarea contului de administrator: secretele opționale `BUILDIT_TEST_ADMIN_*` nu sunt configurate.
 
-Încă neconfirmate de utilizator: rezultatele interogărilor de verificare din SQL Editor și verificările manuale.
+Rularea a fost reverificată în GitHub pe 18 decembrie 2026: este cea mai recentă rulare pe ramură
+(încercarea 1, încheiată cu succes); nu există o rulare ulterioară.
+
+#### Manual pe buildit-dev și Vercel Preview (raportat de utilizator, 18 decembrie 2026)
+
+- Ambele migrări au fost aplicate în SQL Editor, iar interogările de verificare au returnat rezultatele
+  așteptate:
+  - etapa 8: `4 | 9 | true | true | 1 | 3`;
+  - etapa 9: `1 | true | 2 | true | 2 | 0`, înainte de acordarea dreptului de administrator.
+- Contul dedicat de administrator a fost creat.
+- Autentificarea cu acest cont funcționează, iar panoul afișează statisticile.
+
+Neconfirmate încă:
+- verificarea automată a contului de administrator: rularea a avut loc înainte de configurarea contului, iar
+  secretele opționale `BUILDIT_TEST_ADMIN_*` nu sunt folosite în rularea #50381984453;
+- pașii manuali 1–12 ai etapei 8 (testare în curs);
+- pașii manuali 1 și 3–6 ai etapei 9: valorile pe categorii, istoricul, aspectul pe telefon și
+  „Acces restricționat” pentru un cont obișnuit.
