@@ -936,7 +936,7 @@ Contul dedicat de administrator a fost creat și testat. Autentificarea funcțio
 | Match-uri între Creatori | 2 · 1 activ · 1 încheiat | istoricul este inclus |
 | Conexiuni cu Investitori | 0 | coerent: testul automat nu creează Match-uri |
 
-Neconfirmate încă:
+Neconfirmate la acea dată (actualizat mai jos, în „Verificări manuale · etapele 8 și 9”):
 - verificarea automată a contului de administrator: **amânată intenționat**, deoarece secretele opționale
   `BUILDIT_TEST_ADMIN_*` nu se configurează momentan. Verificarea apare ca „omis”. Accesul administratorului
   este confirmat manual (mai sus), iar refuzul pentru A, B și C este confirmat automat;
@@ -945,3 +945,84 @@ Neconfirmate încă:
   - 1: „Acces restricționat” pentru un cont obișnuit;
   - 4: istoricul după încheierea unei conexiuni;
   - 5: aspectul pe telefon.
+
+### Verificări manuale · etapele 8 și 9 (raportate de utilizator, 18 decembrie 2026, buildit-dev + Vercel Preview)
+
+#### Etapa 8 · raportate ca trecute
+
+- **Ofertă pentru StudyMate:** participație 10%, condiții negociabile, investiție de 10.000 EUR, contribuție
+  minimă de 2.500 EUR, mai mulți investitori acceptați. Completare și afișare corecte.
+- **Oportunități:** proiectul apare în listă.
+- **Salvate:** proiectul a fost salvat și rămâne salvat după reîncărcare.
+- **Interes:** Investitorul a trimis interesul, cu mesaj personalizat.
+- **Cererea:** Creatorul a primit-o și a acceptat-o; s-a creat Match-ul de investiție.
+- **Match pe același proiect:** Match-ul de investiție a fost creat pentru un proiect pe care aceiași
+  utilizatori aveau deja un Match de colaborare. Cele două domenii sunt separate, conform E1.
+- **Contact:** preferințele de confidențialitate privind datele de contact sunt respectate.
+- **Acord:** „Accept propuneri de la Creatori” a fost activat, iar investitorul apare în lista Investitorilor.
+- **Propunere:** Creatorul a propus Brew & Work, iar Investitorul a acceptat.
+- **Încheiere:** conexiunea de investiție pentru Brew & Work a fost încheiată; istoricul rămâne în statistici.
+
+#### Etapa 9 · raportate ca trecute
+
+- Ruta `#admin`, deschisă direct dintr-un cont obișnuit, afișează „Acces restricționat”.
+- Statisticile se actualizează corect după crearea și încheierea conexiunilor.
+- Pe iPhone, cardurile și graficele panoului se afișează corect.
+
+Valorile finale în panou, toate coerente:
+
+| Categorie | Valori | Coerență |
+|---|---|---|
+| Utilizatori | 4 · 3 Creatori · 4 Investitori · 3 cu ambele roluri | 3 + 4 − 3 = 4 |
+| Proiecte | 6 · 4 publicate · 2 ciorne | 4 + 2 = 6 |
+| Conexiuni | 4 în total | 2 + 2 = 4 |
+| Match-uri între Creatori | 2 · 1 activ · 1 încheiat | 1 + 1 = 2 |
+| Conexiuni cu Investitori | 2 · 1 activă · 1 încheiată | StudyMate activă, Brew & Work încheiată |
+
+#### Comparație cu pașii din documentație
+
+Etapa 8 ([docs/etapa-8-investitori.md](docs/etapa-8-investitori.md#pași-manuali-în-browser-vercel-preview--buildit-dev)):
+
+| Pas | Stare | Ce lipsește |
+|---|---|---|
+| 1 · Fără migrare | **Nu se mai aplică** (migrarea a fost aplicată); acoperit în testul E2E simulat | — |
+| 2 · Oferta | **Parțial** | Eroarea la publicare fără ofertă (PT428 confirmat automat prin API, mesajul din formular doar simulat); „Oferta: …” în previzualizare; avertismentul de sub ofertă |
+| 3 · Oportunități | **Parțial** | Filtrele „De la” / „Până la” / „Include «Investiție de stabilit»” / tipul ofertei și „Resetează filtrele”; aspectul pe telefon |
+| 4 · Salvate | **Parțial** | Eliminarea din Salvate |
+| 5 · Interes | **Trecut** | — |
+| 6 · E7 | **Parțial** | Un alt cont, care nu deține proiectul, NU vede numărul investitorilor interesați; proprietarul vede „1 investitor interesat (vizibil doar ție)”. La nivel de date, confirmat automat pe buildit-dev: B nu vede cererea |
+| 7 · Match | **Trecut** | Nota „nu reprezintă o investiție” din fereastra Match-ului nu a fost menționată explicit |
+| 8 · Acord | **Trecut** | Lipsa bugetului pe cardul investitorului nu a fost menționată explicit; confirmat automat pe buildit-dev |
+| 9 · Propunere refuzată | **Parțial** | S-a testat acceptarea, nu refuzul. Lipsesc refuzul unei propuneri și data afișată Creatorului pentru retrimitere |
+| 10 · Retragerea acordului | **Neverificat** | Confirmarea, închiderea automată a propunerii în așteptare, dispariția din lista Investitorilor |
+| 11 · Descoperă (Investitor) | **Neverificat** | Toate proiectele publicate, fără filtre de sumă, cu nota și butonul „Vezi oportunitățile” |
+| 12 · Contact și încheiere | **Trecut** | — |
+
+Etapa 9 ([docs/etapa-9-administrare.md](docs/etapa-9-administrare.md#pași-manuali-vercel-preview--buildit-dev)):
+pașii 1–5 au trecut. Pasul 6 („Ieși din cont” din panou) nu a fost menționat explicit. Dispunerea pe desktop
+(două carduri alăturate) a fost verificată doar în testul E2E simulat, la 1366 px.
+
+#### Verificări manuale rămase (etapa 8)
+
+Necesare:
+1. **Retragerea acordului (pasul 10).** Creatorul trimite o propunere; Investitorul debifează „Accept
+   propuneri” → apare confirmarea → propunerea apare ca „Închisă automat”, iar investitorul dispare din
+   lista Investitorilor. Închiderea automată este testată doar local, nu și pe buildit-dev.
+2. **Refuzul unei propuneri (pasul 9).** Investitorul reactivează opțiunea, Creatorul trimite o propunere
+   pentru un proiect fără conexiune activă, Investitorul o refuză. Creatorul vede pe profilul investitorului
+   data de la care poate retrimite.
+3. **Oferta incompletă (pasul 2).** Încearcă să salvezi sau să publici un proiect care caută investiție fără
+   ofertă: apare mesajul din formular. Verifică și „Oferta: …” în previzualizare și avertismentul de pe
+   pagina proiectului.
+4. **E7 (pasul 6).** Dintr-un al treilea cont, care nu deține proiectul, deschide un proiect cu interes
+   primit: numărul nu apare. Proprietarul îl vede.
+5. **Filtrele din Oportunități (pasul 3)**, inclusiv „Resetează filtrele”.
+6. **Descoperă pentru Investitor (pasul 11).**
+7. **Telefon pentru etapa 8:** Oportunitățile, formularul ofertei și ferestrele „Sunt interesat” /
+   „Propune proiectul”, fără derulare orizontală.
+
+Opționale (rapide sau deja acoperite automat): eliminarea din Salvate (pasul 4); nota din fereastra
+Match-ului (pasul 7); „Ieși din cont” din panoul de administrare.
+
+Interfața nu a fost modificată. Observațiile de UX vor fi discutate separat, într-o etapă dedicată
+redesignului.
