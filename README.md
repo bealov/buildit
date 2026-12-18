@@ -154,8 +154,21 @@ Pentru Creator, Match are fila **Investitori**, iar pe profilul unui investitor 
 
 Oferta („Ce oferi investitorilor?”) este obligatorie la publicarea unui proiect care caută investiție. Variante: participație, procent din profit, rambursare cu dobândă, negociabil sau altă formă. Proiectele publicate înainte rămân funcționale, fără completări fictive.
 
-Statisticile generale ale platformei nu sunt afișate utilizatorilor. Vor fi accesibile doar unui cont de administrator, într-un panou separat (etapa 9).
+Statisticile generale ale platformei nu sunt afișate utilizatorilor; sunt disponibile doar administratorului (etapa 9).
 
 Un Match înseamnă doar intenția reciprocă de a discuta; nu este o investiție. Regulile etapei 7 (o cerere activă per pereche, 30 de zile, limite, contact cu acord) se aplică în tabele separate.
 
 Migrarea `supabase/migrations/20261229000000_investor_connections.sql` nu este încă aplicată. Ghid, pași manuali și interogarea de verificare: [docs/etapa-8-investitori.md](docs/etapa-8-investitori.md). Propunerea aprobată: [docs/propunere-etapa-8-investitori.md](docs/propunere-etapa-8-investitori.md).
+
+## Panou de administrare — statistici agregate (18 decembrie 2026)
+
+Un cont **dedicat** de administrator, fără profil de utilizator, vede doar panoul „Statistici platformă”, grupat în trei categorii:
+- **Utilizatori:** total, Creatori, Investitori, ambele roluri. Fiecare utilizator e numărat o singură dată, iar administratorul este exclus.
+- **Proiecte:** total, publicate, ciorne.
+- **Conexiuni:** Match-uri între Creatori și conexiuni cu Investitori, cu active și încheiate. Istoricul este inclus, fără dubluri.
+
+Panoul este doar de vizualizare.
+
+Accesul e verificat în baza de date. Dreptul de administrator stă în `private.admins`, neexpus prin API. Nu este un rol de profil, nu poate fi ales la înregistrare și se acordă doar din Supabase SQL Editor.
+
+Migrarea `supabase/migrations/20261230000000_admin_panel.sql` nu este încă aplicată. Ghid, crearea contului și interogarea de verificare: [docs/etapa-9-administrare.md](docs/etapa-9-administrare.md).

@@ -71,6 +71,14 @@ if(hasC){
  else if(data.user.id===A.id||data.user.id===B.id)cProblem='contul C trebuie să fie diferit de conturile A și B';
  else C={label:'C',c,id:data.user.id};
 }
+// Contul de administrator (opțional, etapa 9): doar citiri. Fără secretele BUILDIT_TEST_ADMIN_*, verificările lui sunt „omis”.
+let Z=null;
+if(env.BUILDIT_TEST_ADMIN_EMAIL&&env.BUILDIT_TEST_ADMIN_PASSWORD){
+ const c=client();const {data,error}=await c.auth.signInWithPassword({email:env.BUILDIT_TEST_ADMIN_EMAIL,password:env.BUILDIT_TEST_ADMIN_PASSWORD});
+ if(error)console.log(`Atenție: autentificarea contului de administrator a eșuat (cod ${error.code||error.status}); verificările lui sunt omise.`);
+ else if([A.id,B.id,C?.id].includes(data.user.id))console.log('Atenție: contul de administrator trebuie să fie diferit de A, B și C; verificările lui sunt omise.');
+ else Z={label:'Admin',c,id:data.user.id};
+}
 const cTemp=new Set(); // proiecte create NEAȘTEPTAT de C în această rulare (doar acestea se șterg)
 async function cleanupC(ids){
  const left=[];
@@ -654,6 +662,36 @@ async function run(){
  });
  if(!canInvest)diagnostics.push(`investiții (scrieri): omise — ${!C?'lipsește contul C (Investitor)':!cOk?'contul C nu este exclusiv Investitor':!initial.A.roles.includes('creator')?'A nu are rolul Creator':'A are prea multe proiecte'}`);
 
+ // 2h. Etapa 9 · Administrare. Utilizatorii obișnuiți NU au acces la statistici; contul dedicat de administrator
+ //     (opțional, secretele BUILDIT_TEST_ADMIN_*) le vede. Doar citiri: nu se modifică nimic.
+ const MISSING9='funcțiile lipsesc: aplică migrarea 20261230000000_admin_panel.sql';
+ const miss9=e=>['PGRST202','42883'].includes(codeOf(e));
+ await check('vizitator: nu poate apela funcțiile de administrare',async()=>{
+  for(const fn of ['am_i_admin','admin_platform_stats'])if(!(await anon.rpc(fn)).error)fail(fn+': operațiunea a fost PERMISĂ');
+ });
+ for(const u of [A,B,...(C?[C]:[])]){
+  await check(`${u.label}: NU este administrator și NU poate citi statisticile platformei (42501; migrarea 20261230000000 este aplicată)`,async()=>{
+   const me=await u.c.rpc('am_i_admin');if(miss9(me.error))fail(MISSING9);if(me.error)fail('cod '+codeOf(me.error));if(me.data!==false)fail('contul apare ca administrator');
+   const r=await u.c.rpc('admin_platform_stats');if(!r.error)fail('statisticile au fost returnate unui utilizator obișnuit');if(codeOf(r.error)!=='42501')fail('cod '+codeOf(r.error)+' (așteptat 42501)');
+   if(!(await u.c.schema('private').from('admins').select('user_id').limit(1)).error)fail('lista administratorilor este accesibilă');
+  });
+ }
+ await check('administrator: contul dedicat vede statisticile agregate, coerente, fără identificatori',async()=>{
+  if(!Z)return 'omis';
+  const me=await Z.c.rpc('am_i_admin');if(miss9(me.error))fail(MISSING9);if(me.data!==true)fail('contul nu este administrator: rulează comanda de acordare din docs/etapa-9-administrare.md');
+  const r=await Z.c.rpc('admin_platform_stats');if(r.error)fail('cod '+codeOf(r.error));const s=r.data?.[0];if(!s)fail('fără rezultat');
+  const keys=['users_total','users_creators','users_investors','users_both','projects_total','projects_published','projects_draft','creator_matches_total','creator_matches_active','creator_matches_ended','investor_connections_total','investor_connections_active','investor_connections_ended','generated_at'];
+  if(!same(Object.keys(s).sort(),[...keys].sort()))fail('câmpuri neașteptate');
+  const n=k=>Number(s[k]);
+  if(n('projects_total')!==n('projects_published')+n('projects_draft'))fail('proiectele nu se adună');
+  if(n('creator_matches_total')!==n('creator_matches_active')+n('creator_matches_ended'))fail('Match-urile nu se adună');
+  if(n('investor_connections_total')!==n('investor_connections_active')+n('investor_connections_ended'))fail('conexiunile nu se adună');
+  if(n('users_both')>Math.min(n('users_creators'),n('users_investors'))||n('users_creators')+n('users_investors')-n('users_both')>n('users_total'))fail('rolurile nu sunt coerente cu totalul');
+  if(n('users_total')<2)fail('prea puțini utilizatori (A și B trebuie numărați)');
+  const own=await Z.c.from('profiles').select('id').eq('id',Z.id);if(own.data?.length)fail('contul de administrator are profil public (trebuie să fie dedicat)');
+ });
+ if(!Z)diagnostics.push('administrare: verificările contului de administrator omise — lipsesc secretele BUILDIT_TEST_ADMIN_* (opțional)');
+
 }
 
 let restored={A:[],B:[]};
@@ -692,7 +730,7 @@ finally{
   if(cTemp.size){const ids=[...cTemp];const msg=await cleanupC(ids);console.log(`Atenție: contul C a putut crea ${ids.length} proiect(e) temporar(e); ${msg}.${cTemp.size?' ID-uri rămase: '+[...cTemp].join(', '):''}`)}
   if(cRoles)await check('C: rolurile contului C au rămas neschimbate',async()=>{const ro=await C.c.from('profile_roles').select('role').eq('user_id',C.id);if(!same(ro.data?.map(x=>x.role).sort(),cRoles))fail('rolurile diferă')});
  }
- await Promise.all([A.c.auth.signOut({scope:'local'}),B.c.auth.signOut({scope:'local'}),C?.c.auth.signOut({scope:'local'})]);
+ await Promise.all([A.c.auth.signOut({scope:'local'}),B.c.auth.signOut({scope:'local'}),C?.c.auth.signOut({scope:'local'}),Z?.c.auth.signOut({scope:'local'})]);
 }
 
 if(diagnostics.length){console.log('Diagnostic (doar numere, fără date personale):');for(const d of diagnostics)console.log('  '+d)}

@@ -416,4 +416,19 @@ await build({entryPoints:['src/real/Invest.tsx'],bundle:true,platform:'node',for
  {const h=view('match',['creator']);for(const t of ['>Oameni<','>Proiecte<','>Investitori<','>Cereri<'])has(h,t,'Match creator: 4 file');}
  store.delete('buildit-real-mode');
 }
+// ---- Etapa 9 · Administrare
+await build({entryPoints:['src/real/Admin.tsx'],bundle:true,platform:'node',format:'esm',packages:'external',loader:{'.css':'empty'},outfile:'tests/.render-admin.mjs'});
+{
+ const Ad=await import('./.render-admin.mjs');
+ const st={users:{total:1234,creators:900,investors:400,both:66},projects:{total:50,published:30,drafts:20},creatorMatches:{total:12,active:9,ended:3},investorConnections:{total:0,active:0,ended:0},generatedAt:'2026-12-18T10:00:00Z'};
+ const h=html(React.createElement(Ad.AdminStatsView,{stats:st}));
+ for(const t of ['Utilizatori','1.234','utilizatori înregistrați','Creatori','900','Investitori','400','Ambele roluri','66','Contul de administrator nu este numărat','Proiecte','proiecte existente','Publicate','Ciorne','60%','40%',
+  'Conexiuni','Match-uri între Creatori','Conexiuni cu Investitori','Active','Încheiate','75%','25%','nu investiții efectuate','inclusiv istoricul'])has(h,t,'administrare');
+ has(h,'Publicate: 30 (60%), Ciorne: 20 (40%)','bara are și descriere textuală');
+ has(h,'seg-empty','total 0: bară goală, fără împărțire la zero');lacks(h,'NaN','administrare');
+ for(const t of ['@','Șterge','Editează','Blochează'])lacks(h,t,'doar vizualizare, fără date personale');
+ const r=html(React.createElement(Ad.AdminRestricted,{home:noop}));has(r,'Acces restricționat','rută restricționată');lacks(r,'Utilizatori înregistrați','rută restricționată');
+ const loading=html(React.createElement(Ad.AdminPanel,{api:{stats:()=>new Promise(()=>{})}}));has(loading,'Se încarcă statisticile','administrare: încărcare');has(loading,'DOAR VIZUALIZARE','administrare: titlu');
+ for(const roles of [['creator'],['investor']]){const v=view('admin',roles);has(v,'Acces restricționat',`#admin pentru ${roles[0]}`);lacks(v,'utilizatori înregistrați',`#admin pentru ${roles[0]}`)}
+}
 console.log(`${checks} verificări de randare pentru conturile reale (date simulate, fără Supabase).`);

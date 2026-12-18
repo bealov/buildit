@@ -8,6 +8,7 @@ import {loadErrorInfo,passwordProblem,nameProblem,linkProblem,parseBudget,profil
 import {resolveMode,readStoredMode,writeStoredMode,clearStoredMode,readAppMode,MODE_KEY} from '../src/real/roles.ts';
 import {createAccountApi,profileUpdate,privateUpdate,formFromAccount,emptyForm,avatarPath} from '../src/real/account.ts';
 import {createAuthApi} from '../src/real/auth.ts';
+import {createAdminApi,statsFromRow,adminErrorMessage,adminMissing,share} from '../src/real/admin.ts';
 import {createPeopleApi,rpcArgs,filtersProblem,filtersActive,emptyFilters,PAGE_SIZE,canFindPeople,projectNeeds,hasNeeds,needsText,commonWithProject,reasonText,isProjectUnavailable,unavailableNotice} from '../src/real/people.ts';
 import {DESIRED_ROLES,emptyParticipation,hoursLabel,parseHours,participationFromStored,participationToStored,skillProblem,type DesiredRole} from '../src/participation.ts';
 
@@ -887,4 +888,28 @@ test('collab: each mode sees its own requests; counts for E7 and the settings wa
  assert.equal(statusText(ir({status:'inchisa',close_reason:'proiect_indisponibil'})),'Închisă automat: proiectul nu mai caută investiție');
  assert.match(collabErrorMessage({code:'PGRST202'},'investitie'),/20261229000000_investor_connections/);
  assert.match(collabErrorMessage({code:'PT404'},'investitie'),/nu mai caută investiție/);
+});
+
+test('admin (etapa 9): API, conversie, erori; accesul este decis de baza de date',async()=>{
+ const calls:string[]=[];
+ const mk=(res:Record<string,{data:unknown;error:unknown}>)=>({rpc:(name:string)=>{calls.push(name);return Promise.resolve(res[name])}}) as never;
+ const row={users_total:'5',users_creators:4,users_investors:2,users_both:1,projects_total:3,projects_published:2,projects_draft:1,creator_matches_total:2,creator_matches_active:1,creator_matches_ended:1,investor_connections_total:1,investor_connections_active:1,investor_connections_ended:0,generated_at:'2026-12-18T10:00:00Z'};
+ const api=createAdminApi(mk({am_i_admin:{data:true,error:null},admin_platform_stats:{data:[row],error:null}}));
+ assert.equal(await api.amIAdmin(),true);
+ assert.deepEqual(await api.stats(),{users:{total:5,creators:4,investors:2,both:1},projects:{total:3,published:2,drafts:1},creatorMatches:{total:2,active:1,ended:1},investorConnections:{total:1,active:1,ended:0},generatedAt:'2026-12-18T10:00:00Z'});
+ assert.deepEqual(calls,['am_i_admin','admin_platform_stats']);
+ assert.equal(await createAdminApi(mk({am_i_admin:{data:false,error:null}})).amIAdmin(),false);
+ assert.equal(await createAdminApi(mk({am_i_admin:{data:null,error:{code:'PGRST202'}}})).amIAdmin(),false,'migrare lipsă → cont obișnuit');
+ await assert.rejects(createAdminApi(mk({am_i_admin:{data:null,error:{code:'500'}}})).amIAdmin());
+ await assert.rejects(createAdminApi(mk({admin_platform_stats:{data:null,error:{code:'42501'}}})).stats());
+ assert.equal(statsFromRow({users_total:-3,projects_total:'x'}).users.total,0,'valori invalide → 0, fără NaN');
+ assert.match(adminErrorMessage({code:'42501'}),/Acces restricționat/);
+ assert.match(adminErrorMessage({code:'PGRST202'}),/20261230000000_admin_panel/);
+ assert.ok(adminMissing({code:'42883'})&&!adminMissing({code:'42501'}));
+ assert.equal(share(1,3),33);assert.equal(share(0,0),0);
+ const m=readFileSync(new URL('../supabase/migrations/20261230000000_admin_panel.sql',import.meta.url),'utf8');
+ for(const t of ['create table if not exists private.admins','alter table private.admins enable row level security','revoke all on table private.admins from public, anon, authenticated',
+  "errcode = '42501'",'create trigger profiles_block_admin','create trigger admins_require_no_profile','revoke all on function public.admin_platform_stats() from public, anon'])assert.ok(m.includes(t),t);
+ assert.ok(!/profile_roles_allowed|insert into public\.profile_roles/.test(m),'rolul de administrator nu este un rol de profil');
+ const signup=readFileSync(new URL('../src/real/RealApp.tsx',import.meta.url),'utf8');assert.ok(!/role.{0,20}['"]admin['"]/.test(signup),'„admin” nu poate fi ales în interfață');
 });

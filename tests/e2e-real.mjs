@@ -20,7 +20,9 @@ execFileSync('npx',['vite','build','--outDir',demoOut,'--emptyOutDir','--logLeve
 const users={
  A:{id:'aaaaaaaa-0000-4000-8000-000000000001',email:'ana@test.invalid',password:'parola-ana-123'},
  B:{id:'bbbbbbbb-0000-4000-8000-000000000002',email:'bogdan@test.invalid',password:'parola-bogdan-123'},
- C:{id:'cccccccc-0000-4000-8000-000000000003',email:'cora@test.invalid',password:'parola-cora-12345'}
+ C:{id:'cccccccc-0000-4000-8000-000000000003',email:'cora@test.invalid',password:'parola-cora-12345'},
+ // Z: cont dedicat de administrator (creat din Dashboard, fără profil); dreptul este acordat în baza de date.
+ Z:{id:'abcdabcd-0000-4000-8000-00000000000f',email:'admin@test.invalid',password:'parola-admin-12345'}
 };
 const db={
  profiles:{[users.A.id]:{id:users.A.id,display_name:'Ana Pop',avatar_path:null,bio:'Fondatoare Atelier',city:'Cluj',company:'Atelier',industries:'',objectives:'',updated_at:'2026-11-02T10:00:00Z'}},
@@ -38,7 +40,8 @@ const extraPeople=[
  ...Array.from({length:12},(_,i)=>person(`99999999-0000-4000-8000-0000000000${String(i).padStart(2,'0')}`,`Membru ${i+1}`,{skills:['Vânzări'],weekly_hours:5,created_at:`2026-11-0${(i%9)+1}T1${i%10}:00:00Z`}))
 ];
 const extraRoles=[{user_id:users.C.id,role:'creator'},{user_id:'dddddddd-0000-4000-8000-000000000004',role:'creator'},{user_id:'eeeeeeee-0000-4000-8000-000000000005',role:'investor'},{user_id:'ffffffff-0000-4000-8000-000000000006',role:'creator'},...extraPeople.slice(4).map(p=>({user_id:p.id,role:'creator'}))];
-const sim={failDiscover:false};
+const sim={failDiscover:false,noAdminMigration:false};
+const admins=new Set(['abcdabcd-0000-4000-8000-00000000000f']);
 // Simulare a 20261216000000_discover_people_for_project.sql: p_project = proiect propriu, publicat, care caută Colegi/Parteneri (altfel PT404).
 function discoverPeople(me,b){
  const fold=v=>String(v).toLocaleLowerCase('ro').replace(/[ăâ]/g,'a').replace(/î/g,'i').replace(/[șş]/g,'s').replace(/[țţ]/g,'t');
@@ -266,6 +269,14 @@ function investRpc(me,fn,b){
   other_email:!m.ended_at&&pp.show_email_after_match?Object.values(users).find(u=>u.id===o)?.email??null:null,other_link:!m.ended_at&&pp.show_link_after_match&&pp.link?pp.link:null}})};
  return null;
 }
+function adminStats(){
+ const ids=Object.keys(db.profiles).filter(id=>!admins.has(id)),has=(id,r)=>db.profile_roles.some(x=>x.user_id===id&&x.role===r);
+ const ps=Object.values(db.projects),cm=db.collab_matches,im=db.invest_matches;
+ return {users_total:ids.length,users_creators:ids.filter(id=>has(id,'creator')).length,users_investors:ids.filter(id=>has(id,'investor')).length,users_both:ids.filter(id=>has(id,'creator')&&has(id,'investor')).length,
+  projects_total:ps.length,projects_published:ps.filter(p=>p.status==='published').length,projects_draft:ps.filter(p=>p.status==='draft').length,
+  creator_matches_total:cm.length,creator_matches_active:cm.filter(m=>!m.ended_at).length,creator_matches_ended:cm.filter(m=>m.ended_at).length,
+  investor_connections_total:im.length,investor_connections_active:im.filter(m=>!m.ended_at).length,investor_connections_ended:im.filter(m=>m.ended_at).length,generated_at:nowIso()};
+}
 const tokens=new Map(),codes=new Map(),log=[];
 const session=u=>{const t='tok-'+u.id+'-'+Math.random().toString(36).slice(2);tokens.set(t,u);return {access_token:t,token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,refresh_token:'ref-'+t,user:authUser(u)}};
 const authUser=u=>({id:u.id,aud:'authenticated',role:'authenticated',email:u.email,email_confirmed_at:'2026-11-02T10:00:00Z',app_metadata:{provider:'email'},user_metadata:{},identities:[],created_at:'2026-11-02T10:00:00Z',updated_at:'2026-11-02T10:00:00Z'});
@@ -344,6 +355,14 @@ const server=createServer(async(req,res)=>{
    if(db.saved_projects.filter(s=>s.user_id===me.id).length>=200)return send(res,400,{code:'PT429',message:'limit'});
    db.saved_projects.push({user_id:me.id,project_id:p.id,created_at:nowIso()});return send(res,201,'');}
   if(method==='DELETE'){const pid=(url.searchParams.get('project_id')||'').replace(/^eq\./,'');db.saved_projects=db.saved_projects.filter(s=>!(s.user_id===me.id&&s.project_id===pid));return send(res,204)}
+ }
+ // ---- Etapa 9 (simulare a 20261230000000_admin_panel.sql; regulile reale sunt testate în tests/db/admin.test.sql)
+ if(path==='/rest/v1/rpc/am_i_admin'||path==='/rest/v1/rpc/admin_platform_stats'){
+  if(!me)return send(res,401,{code:'42501',message:'permission denied'});
+  if(sim.noAdminMigration)return send(res,404,{code:'PGRST202',message:'Could not find the function'});
+  if(path.endsWith('am_i_admin'))return send(res,200,admins.has(me.id));
+  if(!admins.has(me.id))return send(res,403,{code:'42501',message:'Acces restricționat: doar administratorul poate vedea statisticile platformei.'});
+  return send(res,200,[adminStats()]);
  }
  if(path.startsWith('/rest/v1/rpc/')&&/invest|opportunit|saved_projects/.test(path)){
   if(!me)return send(res,401,{code:'42501',message:'permission denied'});
@@ -1260,6 +1279,41 @@ try{
   assert.equal(await page.getByRole('button',{name:'Vreau să mă alătur'}).count(),0);
   await logout();await login(users.A);await page.getByRole('heading',{name:/Bună, Ana/}).waitFor();
   for(const id of ['cr-1','cr-2']){delete db.projects[id];delete db.project_private[id]}db.collab_requests.length=0;db.collab_matches.length=0;
+ });
+ await step('Administrare (etapa 9): contul dedicat vede doar statisticile agregate, grupate; utilizatorii obișnuiți primesc „Acces restricționat”',async()=>{
+  const logout9=async()=>{await page.getByRole('button',{name:/Cont real · /}).click();await page.getByRole('button',{name:'Ieși din cont'}).click();await page.getByText('Te-ai deconectat.').waitFor()};
+  const noOverflow9=async label=>{const w=await page.evaluate(()=>document.documentElement.scrollWidth);assert.ok(w<=Number(process.env.E2E_WIDTH||390)+1,`${label}: lățime ${w}`)};
+  // Date cu istoric: un Match între Creatori încheiat, unul activ; o conexiune cu un Investitor activă; ciorne și proiecte publicate.
+  seedP('ad-pub',users.A.id,'published',{title:'Publicat admin'});seedP('ad-draft',users.A.id,'draft',{title:'Ciornă admin'});
+  db.collab_matches.push({id:'cm-a',project_id:'ad-pub',project_title:'x',owner_id:users.A.id,member_id:users.C.id,via:'acceptare',ended_at:nowIso(),ended_by:users.A.id},{id:'cm-b',project_id:'ad-pub',project_title:'x',owner_id:users.A.id,member_id:'dddddddd-0000-4000-8000-000000000004',via:'reciproc',ended_at:null});
+  db.invest_matches.push({id:'im-a',project_id:'ad-pub',project_title:'x',owner_id:users.A.id,investor_id:users.B.id,via:'acceptare',ended_at:null});
+  // Utilizator obișnuit: #admin nu arată date, iar Acasă nu are statistici
+  await page.evaluate(()=>{location.hash='admin'});await page.getByText('Acces restricționat. Această pagină este disponibilă doar contului de administrator.').waitFor();
+  assert.ok(!(await text()).includes('Utilizatori înregistrați'),'fără statistici pentru utilizatorul obișnuit');
+  assert.ok(!log.some(l=>l.includes('admin_platform_stats')),'aplicația nu cere statisticile pentru un cont obișnuit');
+  // Administratorul: fără profil, fără navigarea utilizatorilor, doar panoul
+  await logout9();await login(users.Z);await page.getByRole('heading',{name:/Statistici/}).waitFor();
+  const st=adminStats(),fmt=n=>new Intl.NumberFormat('ro-RO').format(n);
+  const groups=page.locator('.admin-group');assert.equal(await groups.count(),3,'trei categorii');
+  const g=async name=>groups.filter({has:page.getByRole('heading',{name,exact:true})}).innerText();
+  const u=await g('Utilizatori');for(const [l,v] of [['utilizatori înregistrați',st.users_total],['Creatori',st.users_creators],['Investitori',st.users_investors],['Ambele roluri',st.users_both]])assert.ok(new RegExp(fmt(v)+'[\\s\\S]{0,4}'+l+'|'+l+'\\s*'+fmt(v)).test(u),`utilizatori: ${l}=${v} în «${u}»`);
+  assert.ok(u.includes('Contul de administrator nu este numărat'),'notă despre administrator');
+  const pr=await g('Proiecte');for(const [l,v] of [['proiecte existente',st.projects_total],['Publicate',st.projects_published],['Ciorne',st.projects_draft]])assert.ok(new RegExp(fmt(v)+'[\\s\\S]{0,4}'+l+'|'+l+'\\s*'+fmt(v)).test(pr),`proiecte: ${l}=${v} în «${pr}»`);
+  assert.equal(st.creator_matches_total,2);assert.equal(st.creator_matches_ended,1);assert.equal(st.investor_connections_total,1);
+  const c=await g('Conexiuni');
+  for(const sx of ['Match-uri între Creatori\n2','Conexiuni cu Investitori\n1','nu investiții efectuate'])assert.ok(c.includes(sx),`conexiuni: «${sx}» în «${c}»`);
+  const t9=await text();for(const sx of ['Creează profilul','Oportunități','@test.invalid','Marketplace'])assert.ok(!t9.includes(sx),'ascuns pentru administrator: '+sx);
+  assert.equal(await page.locator('.bottom-nav').count(),0,'fără navigarea utilizatorilor');
+  await noOverflow9('panoul de administrare');await shot('21-administrare');
+  // Actualizarea recitește datele (fără reîncărcarea paginii)
+  db.projects['ad-draft2']={...db.projects['ad-draft'],id:'ad-draft2'};
+  await page.getByRole('button',{name:'Actualizează'}).click();await page.waitForFunction(n=>document.querySelector('.admin-group:nth-child(2)')?.innerText.includes(n),fmt(st.projects_total+1));
+  // Migrare lipsă: contul de administrator nu primește statistici inventate
+  sim.noAdminMigration=true;await page.reload();await page.getByText('Contul tău nu are încă un profil',{exact:false}).waitFor();sim.noAdminMigration=false;
+  await page.getByRole('button',{name:'Ieși din cont'}).first().click();await page.getByText('Te-ai deconectat.').waitFor();
+  await login(users.A);await page.getByRole('heading',{name:/Bună, Ana/}).waitFor();
+  for(const id of ['ad-pub','ad-draft','ad-draft2']){delete db.projects[id];delete db.project_private[id]}
+  db.collab_matches.length=0;db.invest_matches.length=0;
  });
  await step('link expirat: mesaj clar, fără rută stricată',async()=>{
   await page.goto(`${ORIGIN}/?error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid#home`);

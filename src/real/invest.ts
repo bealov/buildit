@@ -1,4 +1,4 @@
-// Etapa 8 · Investitori: oportunități, proiecte salvate, lista Investitorilor și statisticile.
+// Etapa 8 · Investitori: oportunități, proiecte salvate și lista Investitorilor (statisticile sunt doar pentru administrator: admin.ts).
 // Regulile (vizibilitate, roluri, limite) sunt aplicate în baza de date: supabase/migrations/20261229000000_investor_connections.sql.
 import type {SupabaseClient} from '@supabase/supabase-js';
 import {industries} from '../model.ts';

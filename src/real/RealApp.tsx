@@ -22,18 +22,20 @@ import type {DiscoverProjectsApi,PublicProject} from './projects.ts';
 import {pendingAsMember,pendingProposals,incomingPending,collabErrorMessage,viewFor,type CollabApi} from './collab.ts';
 import {RequestsView,MatchModal,PersonCollab,JoinProject,OwnProjectRequests,type CollabState,type CollabTab,type MatchNotice} from './Requests';
 import type {InvestApi,SavedProject} from './invest.ts';
+import type {AdminApi} from './admin.ts';
+import {AdminPanel,AdminRestricted} from './Admin';
 import {DiscoverInvestors,InvestProject,Opportunities,OwnInvestInterest,ProposalsSetting,ProposeProject,SavedProjects,type SavedState} from './Invest';
 
-export type RealDeps={auth:AuthApi;account:AccountApi;people:PeopleApi;projects:ProjectsApi;discoverProjects:DiscoverProjectsApi;collab:CollabApi;invest:InvestApi};
+export type RealDeps={auth:AuthApi;account:AccountApi;people:PeopleApi;projects:ProjectsApi;discoverProjects:DiscoverProjectsApi;collab:CollabApi;invest:InvestApi;admin:AdminApi};
 type Banner={kind:'ok'|'error';text:string}|null;
 const storage=()=>typeof window==='undefined'?undefined:window.localStorage;
 const errCode=(e:unknown)=>(e as AuthError|null)?.code;
 const errStatus=(e:unknown)=>(e as AuthError|null)?.status;
 
 async function loadDeps(config:RealConfig):Promise<RealDeps>{
- const [{getClient},{createAuthApi},{createAccountApi},{createPeopleApi},{createProjectsApi,createDiscoverProjectsApi},{createCollabApi},{createInvestApi}]=await Promise.all([import('./client.ts'),import('./auth.ts'),import('./account.ts'),import('./people.ts'),import('./projects.ts'),import('./collab.ts'),import('./invest.ts')]);
+ const [{getClient},{createAuthApi},{createAccountApi},{createPeopleApi},{createProjectsApi,createDiscoverProjectsApi},{createCollabApi},{createInvestApi},{createAdminApi}]=await Promise.all([import('./client.ts'),import('./auth.ts'),import('./account.ts'),import('./people.ts'),import('./projects.ts'),import('./collab.ts'),import('./invest.ts'),import('./admin.ts')]);
  const client=await getClient(config);
- return {auth:createAuthApi(client),account:createAccountApi(client),people:createPeopleApi(client),projects:createProjectsApi(client),discoverProjects:createDiscoverProjectsApi(client),collab:createCollabApi(client),invest:createInvestApi(client)};
+ return {auth:createAuthApi(client),account:createAccountApi(client),people:createPeopleApi(client),projects:createProjectsApi(client),discoverProjects:createDiscoverProjectsApi(client),collab:createCollabApi(client),invest:createInvestApi(client),admin:createAdminApi(client)};
 }
 
 function routeFromHash(){const h=typeof location==='undefined'?'':location.hash;return isAuthHash(h)?'home':h.slice(1)||'home'}
@@ -174,8 +176,18 @@ function SignedIn(props:SignedInProps){
  const [account,setAccount]=useState<Account|null>(null),[status,setStatus]=useState<'loading'|'ready'|'error'>('loading');
  const [loadError,setLoadError]=useState<{code:string;hint:string}|null>(null);
  const reload=async(quiet=false)=>{if(!quiet){setStatus('loading');setLoadError(null)}try{setAccount(await deps.account.load(user.id));setStatus('ready')}catch(e){if(quiet)return;const info=loadErrorInfo(e);console.warn('BuildIT: profilul nu a putut fi încărcat (cod '+info.code+').');setLoadError(info);setStatus('error')}};
- useEffect(()=>{void reload()},[]);
+ // Etapa 9: contul de administrator (verificat în baza de date) vede doar panoul de administrare, fără profil de utilizator.
+ const [admin,setAdmin]=useState<boolean|null>(null);
+ useEffect(()=>{let on=true;deps.admin.amIAdmin().then(v=>{if(on)setAdmin(v)},()=>{if(on)setAdmin(false)});void reload();return()=>{on=false}},[]);
+ if(admin===null)return <Shell header={null}><Empty>Se încarcă profilul…</Empty></Shell>;
+ if(admin&&!props.recovery)return <AdminView {...props}/>; // la resetarea parolei: formularul obișnuit de parolă nouă
  return <AccountView {...props} account={account} status={status} reload={reload} loadError={loadError}/>;
+}
+
+/** Contul de administrator: doar statistici, fără navigarea utilizatorilor obișnuiți. */
+export function AdminView({deps,signOut,banner}:SignedInProps){
+ const header=<><span className="demo-pill admin-pill"><i/> Administrator</span><button className="text-button" onClick={signOut}><LogOut size={15}/> Ieși din cont</button></>;
+ return <Shell header={header}><Notice banner={banner}/><AdminPanel api={deps.admin}/></Shell>;
 }
 
 /** Afișarea contului, separată de încărcare pentru a putea fi testată. */
@@ -307,6 +319,7 @@ export function AccountView({user,deps,route,nav,openDemo,recovery,endRecovery,b
  else if(route==='projects')body=<><Heading title="Proiectele tale" eyebrow="PORTOFOLIU CREATOR"/>{roles.includes('creator')
   ?<Empty>„Proiectele mele” fac parte din modul Creator. Schimbarea modului nu modifică proiectele tale.<Button onClick={()=>setMode('creator')}>Treci în modul Creator</Button></Empty>
   :<Empty>Pentru a crea și publica proiecte, activează rolul Creator pe același cont.<Button onClick={()=>setModal('role')}>Activează rolul Creator</Button></Empty>}</>;
+ else if(route==='admin')body=<><Heading title={'Administrare'} eyebrow="ACCES RESTRICȚIONAT"/><AdminRestricted home={()=>nav('home')}/></>;
  else body=<Unavailable route={route} openDemo={openDemo}/>;
 
  return <Shell header={header} nav={bottom}>

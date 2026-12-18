@@ -855,3 +855,37 @@ Executate și trecute — **simulat**: `npm run test:e2e`, 46 de pași la 360, 3
 statistici.
 
 Pregătit pe buildit-dev: `tests/rls-remote.mjs` verifică faptul că A, B și C nu pot apela `platform_stats`.
+
+## Etapa 9 · Panou de administrare · 18 decembrie 2026
+
+Ghid: [docs/etapa-9-administrare.md](docs/etapa-9-administrare.md). Migrarea `20261230000000_admin_panel.sql`
+**nu este aplicată** pe buildit-dev.
+
+### Executate și trecute — LOCAL (fără buildit-dev)
+
+- `npm run test:db` (ambele moduri de expunere): `admin.test.sql` **39/0**, cu interogarea de verificare
+  `1 | true | 2 | true | 2 | 0`. Fără regresii: `rls.test.sql` 277/0, `collab.test.sql` 119/0,
+  `invest.test.sql` 124/0 și testele de concurență.
+- `npm test`: 94 de teste unitare și 981 de verificări de randare.
+- lint și build: fără erori.
+
+### Executate și trecute — SIMULAT
+
+- `npm run test:e2e`: **47 de pași** la 360, 390 și 1366 px. Pasul nou verifică:
+  - panoul administratorului, cu valori corecte pe categorii;
+  - lipsa navigării utilizatorilor și a datelor personale;
+  - „Actualizează”;
+  - comportamentul fără migrare;
+  - „Acces restricționat” pentru un utilizator obișnuit, fără ca aplicația să ceară statisticile.
+
+### Pregătite, încă nerulate pe buildit-dev
+
+- `tests/rls-remote.mjs`, secțiunea 2h:
+  - vizitatorul este refuzat;
+  - A, B și C nu sunt administratori și primesc 42501;
+  - `private.admins` nu este accesibil;
+  - opțional (secretele `BUILDIT_TEST_ADMIN_*`), administratorul vede statistici coerente și nu are profil.
+
+### Manual
+
+Nicio verificare manuală raportată încă.
