@@ -787,3 +787,53 @@ Executate și trecute — **local**:
 Pregătit pe buildit-dev: în `tests/rls-remote.mjs`, după retragere, A nu mai vede cererea (nici în
 listă, nici direct), iar B o vede. Dacă migrarea nouă nu este aplicată, verificarea eșuează cu mesajul
 „aplică migrarea 20261222000000…”.
+
+## Etapa 8 · Conexiuni între Creatori și Investitori · 18 decembrie 2026
+
+Ghid: [docs/etapa-8-investitori.md](docs/etapa-8-investitori.md). Migrarea
+`20261229000000_investor_connections.sql` **nu este aplicată** pe buildit-dev.
+
+### Executate și trecute — LOCAL (fără buildit-dev)
+
+- `npm run test:db` (Postgres 16 temporar, ambele moduri de expunere):
+  - `invest.test.sql` **130/0**: ofertă, PT428, cereri, Match reciproc, 30 de zile, limite, închideri automate,
+    acord explicit, buget confidențial, E7, salvate, oportunități, investitori, statistici fără dubluri și
+    interogarea de verificare (`4 | 10 | true | true | 1 | 3`);
+  - `invest-concurrency.sh` **9/9**;
+  - fără regresii: `rls.test.sql` 277/0, `collab.test.sql` 119/0, concurența etapei 7 17/17.
+- `npm test`: 93 de teste unitare și 947 de verificări de randare.
+- lint și build: fără erori.
+
+### Executate și trecute — SIMULAT (browser real, server Supabase simulat local)
+
+- `npm run test:e2e`: **46 de pași** la 360, 390 și 1366 px. Etapa 8 acoperă:
+  - oferta obligatorie la publicare;
+  - Descoperă pentru Investitor;
+  - Oportunități, cu filtre de sumă și tip;
+  - salvare și Salvate;
+  - „Sunt interesat”;
+  - E7: proprietarul vede numărul de investitori interesați, alt creator nu;
+  - acceptarea și Match-ul;
+  - statisticile;
+  - propunerea doar cu acordul din Setări;
+  - refuzul și cele 30 de zile;
+  - retragerea acordului.
+
+  Pe telefon, nicio pagină nu depășește lățimea ecranului.
+
+### Pregătite, încă nerulate pe buildit-dev
+
+- `tests/rls-remote.mjs`, secțiunea 2g. Verificările de citire și permisiuni rulează pentru A, B și C.
+  Scrierile rulează pe un proiect temporar al lui A, cu C ca investitor:
+  - PT428 fără ofertă;
+  - interes, dublură, retragere, refuz și PT423;
+  - salvare;
+  - fără Match;
+  - curățenie în cascadă.
+
+  Profilul lui C nu este modificat. Rulare: după aplicarea migrării, cu eticheta `verifica-buildit-dev` pe
+  PR #2.
+
+### Manual (Vercel Preview)
+
+Nicio verificare manuală raportată încă pentru etapa 8. Pașii sunt în ghid.

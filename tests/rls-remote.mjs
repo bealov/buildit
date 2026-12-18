@@ -60,7 +60,7 @@ async function signIn(label){
  return {label,c,id:data.user.id};
 }
 const A=await signIn('A'),B=await signIn('B'),anon=client();
-// Contul C (opțional): EXCLUSIV Investitor, folosit doar pentru refuzul creării de proiecte.
+// Contul C (opțional): EXCLUSIV Investitor, folosit pentru refuzul creării de proiecte și (etapa 8) ca investitor.
 // Fără secretele BUILDIT_TEST_C_*, verificările lui C apar ca „omis”. Contul C nu este modificat.
 const hasC=!!(env.BUILDIT_TEST_C_EMAIL&&env.BUILDIT_TEST_C_PASSWORD);
 let C=null,cProblem=null;
@@ -551,10 +551,117 @@ async function run(){
  });
  if(!canCollab)diagnostics.push(`cereri (scrieri): omise — ${!initial.A.roles.includes('creator')?'A nu are rolul Creator':!bJoins?'B nu are rolul Creator și „Vreau să mă alătur” (profilul lui B nu este modificat de test)':'A are deja 20 de proiecte'}`);
 
+ // 2g. Etapa 8 · Investitori. C (exclusiv Investitor) este investitorul; A este creatorul.
+ //     Fără Match-uri (rămân în istoric pentru statistici). Un proiect TEMPORAR publicat al lui A, cu ofertă,
+ //     este retras și șters la final; cererile, oferta și salvările lui dispar odată cu el (ștergere în cascadă).
+ //     Profilul lui C NU este modificat (opțiunea „Accept propuneri” rămâne cum era).
+ const MISSING8='funcțiile lipsesc: aplică migrarea 20261229000000_investor_connections.sql';
+ const miss8=e=>['PGRST202','42883','PGRST205','42P01','42703','PGRST204'].includes(codeOf(e));
+ const rpc8=async(u,fn,args)=>{const r=await u.c.rpc(fn,args);if(miss8(r.error))fail(MISSING8);return r};
+ await check('vizitator: nu poate citi oportunități, investitori, statistici, oferte, cereri sau salvări de investiții',async()=>{
+  for(const [fn,args] of [['discover_opportunities',{}],['discover_investors',{}],['platform_stats',{}],['my_invest_requests',{}],['my_invest_matches',{}],['my_saved_projects',{}],['send_invest_request',{p_project:'00000000-0000-4000-8000-000000000000'}]])if(!(await anon.rpc(fn,args)).error)fail(fn+': operațiunea a fost PERMISĂ');
+  for(const t of ['project_offers','invest_requests','invest_matches','saved_projects'])mustBeDenied(await anon.from(t).select('*').limit(1));
+ });
+ for(const u of [A,B,...(C?[C]:[])]){
+  await check(`${u.label}: statisticile „BuildIT în cifre” sunt doar 4 numere agregate (migrarea 20261229000000 este aplicată)`,async()=>{
+   const r=await rpc8(u,'platform_stats',{});if(r.error)fail('cod '+codeOf(r.error));
+   const row=r.data?.[0];if(!row)fail('fără rezultat');
+   if(!same(Object.keys(row).sort(),['creator_matches','investor_connections','published_projects','users']))fail('câmpuri neașteptate');
+   if(Object.values(row).some(v=>!Number.isInteger(Number(v))||Number(v)<0))fail('valori invalide');
+   if(Number(row.users)<2)fail('numărul de utilizatori este prea mic');
+  });
+  await check(`${u.label}: cererile, Match-urile și salvările de investiții vizibile sunt doar proprii; scrierea directă este refuzată`,async()=>{
+   const q=await u.c.from('invest_requests').select('owner_id,investor_id').limit(1000);if(miss8(q.error))fail(MISSING8);if(q.error)fail('cod '+codeOf(q.error));
+   if(q.data.some(x=>x.owner_id!==u.id&&x.investor_id!==u.id))fail('sunt vizibile cereri ale altor persoane');
+   const m=await u.c.from('invest_matches').select('owner_id,investor_id').limit(1000);if(m.error)fail('cod '+codeOf(m.error));
+   if(m.data.some(x=>x.owner_id!==u.id&&x.investor_id!==u.id))fail('sunt vizibile Match-uri ale altor persoane');
+   const sv=await u.c.from('saved_projects').select('user_id').limit(1000);if(sv.error)fail('cod '+codeOf(sv.error));
+   if(sv.data.some(x=>x.user_id!==u.id))fail('sunt vizibile salvările altor persoane');
+   if(!(await u.c.from('invest_requests').insert({project_id:'00000000-0000-4000-8000-000000000000',kind:'interes',owner_id:u.id,investor_id:u.id})).error)fail('inserare PERMISĂ în invest_requests');
+   if(!(await u.c.from('invest_matches').insert({project_id:'00000000-0000-4000-8000-000000000000',owner_id:u.id,investor_id:u.id})).error)fail('inserare PERMISĂ în invest_matches');
+   mustBeDenied(await u.c.from('invest_requests').update({status:'acceptata'}).eq('investor_id',u.id).select('id'));
+   mustBeDenied(await u.c.from('invest_matches').delete().eq('investor_id',u.id).select('id'));
+  });
+  await check(`${u.label}: lista Investitorilor nu conține bugete sau date private`,async()=>{
+   const r=await rpc8(u,'discover_investors',{p_limit:50});if(r.error)fail('cod '+codeOf(r.error));
+   const allowed=['avatar_path','bio','city','company','created_at','display_name','id','industries','objectives'];
+   if(r.data.some(x=>Object.keys(x).some(k=>!allowed.includes(k))))fail('câmpuri neașteptate în listă');
+   if(r.data.some(x=>x.id===u.id))fail('propriul profil apare în listă');
+  });
+ }
+ const cOpen=C?(await C.c.from('profiles').select('open_to_proposals').eq('id',C.id).maybeSingle()).data?.open_to_proposals:null;
+ await check('C (Investitor): Oportunitățile conțin doar proiecte publicate ale altora care caută investiție, cu oferta',async()=>{
+  if(!C)return 'omis';const r=await rpc8(C,'discover_opportunities',{p_limit:50});if(r.error)fail('cod '+codeOf(r.error));
+  if(r.data.some(x=>x.owner_id===C.id||!x.looking_for?.includes('investitie')))fail('proiecte neeligibile în listă');
+  if(r.data.some(x=>!('offer' in x)||!('saved' in x)))fail('lipsesc câmpurile offer/saved');
+  if(r.data.some(x=>Object.keys(x).some(k=>/budget|financial|plan_links|revenue|costs/.test(k))))fail('date private în listă');
+ });
+ const canInvest=!!C&&cOk&&initial.A.roles.includes('creator')&&(projectCountBefore??20)<19;
+ let ip=null,ireq=null;
+ const I=(name,fn)=>check(`investiții: ${name}`,async()=>{if(!canInvest||(!ip&&!name.startsWith('A publică')))return 'omis';return fn()});
+ const OFFER={types:['participatie'],equity_pct:10,purpose:'Test automat — destinația investiției.',multiple_investors:false};
+ const pubInv={title:'Test automat investiții — se șterge',summary:'Proiect temporar creat de testul automat.',industry:'IT & Tech',stage:'idee',is_remote:true,looking_for:['investitie']};
+ await I('A publică un proiect TEMPORAR care caută investiție: fără ofertă → PT428 (nimic salvat); cu ofertă → publicat',async()=>{
+  const bad=await A.c.rpc('save_project',{p_id:null,p_expected_updated_at:null,p_status:'published',p_public:pubInv,p_private:{}});
+  if(!bad.error){tempInvest.id=bad.data?.[0]?.id;fail('proiectul fără ofertă a fost PUBLICAT (va fi șters)')}
+  if(codeOf(bad.error)!=='PT428')fail(miss8(bad.error)?MISSING8:'cod '+codeOf(bad.error)+' (așteptat PT428; aplică migrarea 20261229000000_investor_connections.sql)');
+  const r=await A.c.rpc('save_project',{p_id:null,p_expected_updated_at:null,p_status:'published',p_public:{...pubInv,offer:OFFER},p_private:{}});
+  if(r.error)fail('cod '+codeOf(r.error));ip=r.data?.[0]?.id;tempInvest.id=ip;if(!ip)fail('fără ID');
+  const o=await C.c.from('project_offers').select('types,equity_pct,purpose').eq('project_id',ip).maybeSingle();
+  if(o.error||!o.data||!same(o.data.types,['participatie'])||Number(o.data.equity_pct)!==10)fail('oferta nu este vizibilă corect pentru un utilizator autentificat');
+ });
+ await I('B NU poate modifica oferta proiectului lui A',async()=>{mustBeDenied(await B.c.from('project_offers').update({purpose:OFFER.purpose}).eq('project_id',ip).select('project_id'))});
+ await I(`A propune proiectul lui C: ${cOpen?'C acceptă propuneri → cerere în așteptare, apoi retrasă de A':'C nu acceptă propuneri → refuzat (PT404)'}`,async()=>{
+  const r=await rpc8(A,'send_invest_request',{p_project:ip,p_investor:C.id,p_message:'Test automat'});if(codeOf(r.error)==='PT429')return 'omis';
+  if(!cOpen){if(codeOf(r.error)!=='PT404')fail(r.error?'cod '+codeOf(r.error):'propunerea a fost PERMISĂ fără acordul investitorului');return}
+  if(r.error||r.data[0].request_status!=='in_asteptare')fail(r.error?'cod '+codeOf(r.error):'stare '+r.data[0].request_status);
+  const w=await A.c.rpc('withdraw_invest_request',{p_request:r.data[0].request_id});if(w.error)fail('retragerea: cod '+codeOf(w.error));
+ });
+ await I('C își arată interesul; a doua trimitere întoarce aceeași cerere; A o vede ca primită pe proiectul propriu; B NU o vede',async()=>{
+  const r=await rpc8(C,'send_invest_request',{p_project:ip,p_message:'Test automat'});if(codeOf(r.error)==='PT429')return 'omis';if(r.error)fail('cod '+codeOf(r.error));
+  ireq=r.data[0].request_id;if(r.data[0].request_status!=='in_asteptare')fail('stare '+r.data[0].request_status);
+  const again=await C.c.rpc('send_invest_request',{p_project:ip});if(again.error||again.data[0].request_id!==ireq)fail('a fost creată o a doua cerere');
+  const a=(await A.c.rpc('my_invest_requests')).data?.find(x=>x.id===ireq);if(!a||!a.incoming||!a.is_owner||a.message!=='Test automat')fail('A nu vede cererea corect');
+  const b=await B.c.from('invest_requests').select('id').eq('id',ireq);if(!b.error&&b.data.length)fail('cererea este vizibilă pentru B');
+  if(((await B.c.rpc('my_invest_requests')).data??[]).some(x=>x.id===ireq))fail('cererea apare în lista lui B');
+ });
+ await I('C NU își poate accepta propriul interes; A NU îl poate retrage (42501); mesaj peste 500 de caractere → 22001',async()=>{
+  if(!ireq)return 'omis';
+  if(codeOf((await C.c.rpc('respond_invest_request',{p_request:ireq,p_accept:true})).error)!=='42501')fail('C a putut răspunde');
+  if(codeOf((await A.c.rpc('withdraw_invest_request',{p_request:ireq})).error)!=='42501')fail('A a putut retrage');
+  if(codeOf((await C.c.rpc('send_invest_request',{p_project:ip,p_message:'a'.repeat(501)})).error)!=='22001')fail('mesajul lung a fost acceptat');
+ });
+ await I('C retrage interesul; a doua retragere → PT409; A nu mai vede cererea; C poate trimite din nou',async()=>{
+  if(!ireq)return 'omis';
+  const w=await C.c.rpc('withdraw_invest_request',{p_request:ireq});if(w.error)fail('cod '+codeOf(w.error));
+  if(codeOf((await C.c.rpc('withdraw_invest_request',{p_request:ireq})).error)!=='PT409')fail('a doua retragere nu a fost refuzată');
+  if((await A.c.rpc('my_invest_requests')).data?.some(x=>x.id===ireq))fail('destinatarul vede cererea retrasă');
+  const r=await C.c.rpc('send_invest_request',{p_project:ip});if(r.error)fail('retrimiterea a fost refuzată (cod '+codeOf(r.error)+')');ireq=r.data[0].request_id;
+ });
+ await I('A refuză; C NU poate retrimite 30 de zile (PT423) și vede data',async()=>{
+  if(!ireq)return 'omis';
+  const r=await A.c.rpc('respond_invest_request',{p_request:ireq,p_accept:false});if(r.error||r.data[0].request_status!=='refuzata')fail('refuzul nu a reușit');
+  if(codeOf((await C.c.rpc('send_invest_request',{p_project:ip})).error)!=='PT423')fail('retrimiterea nu a fost blocată');
+  if(!(await C.c.rpc('my_invest_requests')).data?.find(x=>x.id===ireq)?.retry_after)fail('C nu vede data de la care poate retrimite');
+ });
+ await I('C salvează proiectul și îl elimină; A NU își poate salva propriul proiect',async()=>{
+  const s1=await C.c.from('saved_projects').insert({project_id:ip});if(s1.error)fail('salvarea: cod '+codeOf(s1.error));
+  if(!(await C.c.rpc('my_saved_projects')).data?.some(x=>x.project_id===ip))fail('proiectul nu apare în „Salvate”');
+  if(!(await A.c.from('saved_projects').insert({project_id:ip})).error){await A.c.from('saved_projects').delete().eq('project_id',ip);fail('A a putut salva propriul proiect')}
+  const d=await C.c.from('saved_projects').delete().eq('project_id',ip).select('project_id');if(d.error||d.data?.length!==1)fail('eliminarea nu a reușit');
+ });
+ await I('niciun Match creat de test',async()=>{const m=await A.c.from('invest_matches').select('id').eq('project_id',ip);if(m.error)fail('cod '+codeOf(m.error));if(m.data.length)fail('există un Match pentru proiectul temporar')});
+ await I('A retrage și șterge proiectul temporar; cererile, oferta și salvările lui dispar',async()=>{
+  if(!(await cleanupInvest()))fail('ștergerea nu a reușit; ID-ul este afișat mai jos');
+  for(const u of [A,C]){const r=await u.c.from('invest_requests').select('id').eq('project_id',ip);if(r.data?.length)fail(`au rămas cereri vizibile pentru ${u.label}`)}
+  const o=await A.c.from('project_offers').select('project_id').eq('project_id',ip);if(o.data?.length)fail('oferta a rămas');
+ });
+ if(!canInvest)diagnostics.push(`investiții (scrieri): omise — ${!C?'lipsește contul C (Investitor)':!cOk?'contul C nu este exclusiv Investitor':!initial.A.roles.includes('creator')?'A nu are rolul Creator':'A are prea multe proiecte'}`);
+
 }
 
 let restored={A:[],B:[]};
-var tempProject={id:null},tempCollab={id:null},projectCountBefore=null,cRoles=null;
+var tempProject={id:null},tempCollab={id:null},tempInvest={id:null},projectCountBefore=null,cRoles=null;
 const diagnostics=[];
 // Etapa 7: retrage și șterge proiectul temporar (doar ID-ul creat în această rulare); cererile se șterg în cascadă.
 async function cleanupCollab(){
@@ -565,11 +672,21 @@ async function cleanupCollab(){
  if(r.error||r.data?.length!==1)return false;
  tempCollab.id=null;return true;
 }
+// Etapa 8: același tip de curățenie pentru proiectul temporar cu ofertă.
+async function cleanupInvest(){
+ if(!tempInvest.id)return true;
+ const cur=await A.c.from('projects').select('status,updated_at').eq('id',tempInvest.id).maybeSingle();
+ if(cur.data?.status==='published')await A.c.rpc('set_project_status',{p_id:tempInvest.id,p_expected_updated_at:cur.data.updated_at,p_status:'draft'});
+ const r=await A.c.from('projects').delete().eq('id',tempInvest.id).eq('owner_id',A.id).eq('status','draft').select('id');
+ if(r.error||r.data?.length!==1)return false;
+ tempInvest.id=null;return true;
+}
 try{await run()}
 finally{
  // Curățenie: doar ciorna temporară creată în această rulare (după ID).
  if(tempProject.id){await A.c.from('projects').delete().eq('id',tempProject.id).eq('status','draft');tempProject.id=null}
  if(tempCollab.id&&!(await cleanupCollab().catch(()=>false)))console.log(`Atenție: proiectul temporar al testului de cereri nu a putut fi șters; șterge-l manual din contul A (ID ${tempCollab.id}).`);
+ if(tempInvest.id&&!(await cleanupInvest().catch(()=>false)))console.log(`Atenție: proiectul temporar al testului de investiții nu a putut fi șters; șterge-l manual din contul A (ID ${tempInvest.id}).`);
  if(projectCountBefore!=null)await check('A: numărul de proiecte existente a rămas neschimbat',async()=>{const r=await A.c.from('projects').select('id',{count:'exact',head:true}).eq('owner_id',A.id);if(r.count!==projectCountBefore)fail('numărul de proiecte diferă')});
  for(const u of [A,B])restored[u.label]=await restore(u).catch(()=>['restaurarea a eșuat']);
  for(const u of [A,B])await check(`${u.label}: profilul, datele private, rolurile și fotografia au rămas neschimbate`,async()=>{if(!(await unchanged(u)))fail('starea finală diferă de cea inițială')});

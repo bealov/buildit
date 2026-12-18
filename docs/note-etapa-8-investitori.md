@@ -1,6 +1,6 @@
 # Notă pentru etapa 8 · Ce oferă Creatorul în schimbul finanțării
 
-Stare: **doar notată** (15 decembrie 2026). Nu este implementată și nu face parte din etapa 7.
+Stare: notată pe 15 decembrie 2026; **implementată în etapa 8** (18 decembrie 2026), vezi [etapa-8-investitori.md](etapa-8-investitori.md#oferta-proiectului-e4-e5).
 
 Idee aprobată pentru o etapă ulterioară: când un proiect caută **Investiție**, Creatorul poate
 specifica ce oferă unui Investitor în schimbul finanțării:

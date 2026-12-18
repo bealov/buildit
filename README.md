@@ -139,4 +139,23 @@ Match are acum trei file: Oameni · Proiecte · **Cereri** (Primite · Trimise �
 - numele deschide profilul, iar revenirea păstrează fila și poziția;
 - „Ultimele 30 de zile” apare doar când are elemente.
 
-Ghid: [docs/etapa-7-cereri-colaborare.md](docs/etapa-7-cereri-colaborare.md). Propunere pentru etapa 8 (neimplementată): [docs/propunere-etapa-8-investitori.md](docs/propunere-etapa-8-investitori.md).
+Ghid: [docs/etapa-7-cereri-colaborare.md](docs/etapa-7-cereri-colaborare.md).
+
+## Conexiuni între Creatori și Investitori — conturi reale (18 decembrie 2026)
+
+Pentru Investitor, Match are trei file: **Oportunități · Salvate · Cereri**.
+- **Oportunități:** proiecte publicate care caută investiție, cu rezumatul ofertei. Se pot filtra după suma totală căutată și tipul ofertei.
+- **Salvate:** proiectele păstrate pentru mai târziu.
+- Pe pagina proiectului: oferta completă, „Salvează proiectul” și „Sunt interesat”, cu mesaj opțional.
+- În Setări, opțiunea „Accept propuneri de la Creatori” este implicit oprită. Doar cu ea activă, investitorul apare în lista Investitorilor și poate primi propuneri.
+- Bugetul rămâne confidențial.
+
+Pentru Creator, Match are fila **Investitori**, iar pe profilul unui investitor apare „Propune proiectul”. Doar proprietarul vede câți investitori sunt interesați de proiectul său.
+
+Oferta („Ce oferi investitorilor?”) este obligatorie la publicarea unui proiect care caută investiție. Variante: participație, procent din profit, rambursare cu dobândă, negociabil sau altă formă. Proiectele publicate înainte rămân funcționale, fără completări fictive.
+
+Pe Acasă, „BuildIT în cifre” arată patru totaluri agregate: utilizatori, proiecte publicate, Match-uri între Creatori și conexiuni cu Investitori.
+
+Un Match înseamnă doar intenția reciprocă de a discuta; nu este o investiție. Regulile etapei 7 (o cerere activă per pereche, 30 de zile, limite, contact cu acord) se aplică în tabele separate.
+
+Migrarea `supabase/migrations/20261229000000_investor_connections.sql` nu este încă aplicată. Ghid, pași manuali și interogarea de verificare: [docs/etapa-8-investitori.md](docs/etapa-8-investitori.md). Propunerea aprobată: [docs/propunere-etapa-8-investitori.md](docs/propunere-etapa-8-investitori.md).

@@ -1,7 +1,10 @@
 # Propunere · Etapa 8 · Conexiuni între Creatori și Investitori
 
-**Stare:** doar propunere (15 decembrie 2026). Nimic din acest document nu este implementat. Codul se scrie
-numai după aprobarea deciziilor E1–E7 de la final.
+**Stare:** aprobată și **implementată** (18 decembrie 2026). Implementarea, deciziile luate independent și
+pașii de verificare se află în [etapa-8-investitori.md](etapa-8-investitori.md). Textul de mai jos este
+propunerea inițială (15 decembrie 2026), păstrată pentru context. Unde diferă, are prioritate ghidul de
+implementare. De exemplu, Descoperă nu mai are filtre de investiție pentru Investitor; acestea sunt în
+Match → Oportunități.
 
 ## 1. Scop și limite
 
