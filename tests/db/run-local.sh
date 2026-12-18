@@ -44,5 +44,14 @@ for mode in exposure_off exposure_on; do
   for m in "${MIGRATIONS[@]}"; do run "${mode}_collab" -f "$m" >/dev/null; done
   run "${mode}_collab" -f tests/db/collab.test.sql
   PGHOST="$WORK" PGPORT="$PORT" PGUSER=postgres bash tests/db/concurrency.sh "${mode}_collab"
+  # Etapa 8: bază proaspătă pentru investitori, apoi concurența.
+  run postgres -c "create database ${mode}_invest" >/dev/null
+  run "${mode}_invest" -f tests/db/supabase-stub.sql >/dev/null
+  if [ "$mode" = exposure_on ]; then
+    run "${mode}_invest" -c "alter default privileges in schema public grant all on tables to anon, authenticated; alter default privileges in schema public grant all on functions to anon, authenticated;" >/dev/null
+  fi
+  for m in "${MIGRATIONS[@]}"; do run "${mode}_invest" -f "$m" >/dev/null; done
+  run "${mode}_invest" -f tests/db/invest.test.sql
+  PGHOST="$WORK" PGPORT="$PORT" PGUSER=postgres bash tests/db/invest-concurrency.sh "${mode}_invest"
 done
 echo "Testele bazei de date au trecut în ambele moduri."

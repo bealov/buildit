@@ -1,5 +1,5 @@
 // „Descoperă proiecte”: proiecte publicate ale altor utilizatori, cu filtre și „Vezi proiectul”.
-// Doar descoperire, filtrare și deschidere; fără swipe, solicitări sau interes de investiție.
+// Doar descoperire, filtrare și deschidere. Interesul investitorilor (oferta, salvarea, „Sunt interesat”) este în Match → Oportunități.
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {ArrowUpRight,MapPin,RefreshCw} from 'lucide-react';
 import {Button,Heading,Section,Empty,Toggle} from '../ui';
@@ -9,7 +9,7 @@ import {loadErrorInfo} from './validation.ts';
 import {FilterPanel,RefreshButton} from './FilterPanel';
 import {SkillFilterInput} from './SkillFilterInput';
 import {DESIRED_ROLES,roleName,type DesiredRole} from '../participation';
-import {LOOKING_FOR,STAGES,activeFilterCount,commonWithProfile,defaultDiscoverFilters,discoverFiltersProblem,investmentLabel,locationLabel,lookingName,sameFilters,setCity,setMaxInvestment,stageName,toggleLooking,
+import {LOOKING_FOR,STAGES,activeFilterCount,commonWithProfile,defaultDiscoverFilters,investmentLabel,locationLabel,lookingName,sameFilters,setCity,stageName,toggleLooking,
  type DiscoverCursor,type DiscoverFilters,type DiscoverProjectsApi,type DiscoverRole,type ProjectCard} from './projects.ts';
 
 type ErrorInfo={code:string;hint:string};
@@ -24,7 +24,6 @@ export function DiscoverProjects({api,selfId,role,open,nav,visible=true,switcher
  const [items,setItems]=useState<ProjectCard[]>([]),[next,setNext]=useState<DiscoverCursor|null>(null);
  const [status,setStatus]=useState<Status>('loading'),[error,setError]=useState<ErrorInfo|null>(null),[more,setMore]=useState<'idle'|'loading'|'error'>('idle');
  const seq=useRef(0),scroll=useRef(0);
- const problem=discoverFiltersProblem(draft);
  const profileEmpty=!profile||(!profile.skills.length&&!profile.roles.length);
  // Dacă profilul rămâne fără competențe și roluri, „Potrivite cu profilul meu” se oprește (altfel lista ar fi mereu goală).
  useEffect(()=>{if(profileEmpty&&draft.matchMe)setDraft(d=>({...d,matchMe:false}))},[profileEmpty,draft.matchMe]);
@@ -32,11 +31,11 @@ export function DiscoverProjects({api,selfId,role,open,nav,visible=true,switcher
  const profileKey=JSON.stringify(profile??null),lastProfile=useRef(profileKey);
  useEffect(()=>{if(lastProfile.current===profileKey)return;lastProfile.current=profileKey;if(applied.matchMe)void load(applied)},[profileKey]);
  useEffect(()=>{
-  if(problem||sameFilters(draft,applied))return;
-  const typed=draft.search!==applied.search||draft.city!==applied.city||draft.maxInvestment!==applied.maxInvestment||draft.soughtSkill!==applied.soughtSkill;
+  if(sameFilters(draft,applied))return;
+  const typed=draft.search!==applied.search||draft.city!==applied.city||draft.soughtSkill!==applied.soughtSkill;
   const id=setTimeout(()=>setApplied(draft),typed?400:0);
   return()=>clearTimeout(id);
- },[draft,applied,problem]);
+ },[draft,applied]);
  const load=async(f:DiscoverFilters)=>{
   const n=++seq.current;setStatus('loading');setError(null);setMore('idle');
   try{const page=await api.discover(selfId,role,f,null);if(n!==seq.current)return;setItems(page.projects);setNext(page.next);setStatus('ready')}
@@ -50,16 +49,14 @@ export function DiscoverProjects({api,selfId,role,open,nav,visible=true,switcher
  };
  useEffect(()=>{if(!visible){scroll.current=window.scrollY;return}if(scroll.current){const y=scroll.current;requestAnimationFrame(()=>window.scrollTo(0,y))}},[visible]);
  const reset=()=>{setDraft(defaults);setApplied(defaults)};
- return <ProjectsDiscoverView role={role} filters={draft} onFilters={setDraft} onReset={reset} filterError={problem} atDefaults={sameFilters(applied,defaults)&&sameFilters(draft,defaults)}
-  status={status} error={error} items={items} hasMore={!!next} more={more} onMore={()=>void loadMore()} onRetry={()=>void load(applied)} onOpen={open} nav={nav} switcher={switcher} profile={profile}
-  onShowAll={()=>{const f={...defaults,looking:[]};setDraft(f);setApplied(f)}}/>;
+ return <ProjectsDiscoverView role={role} filters={draft} onFilters={setDraft} onReset={reset} atDefaults={sameFilters(applied,defaults)&&sameFilters(draft,defaults)}
+  status={status} error={error} items={items} hasMore={!!next} more={more} onMore={()=>void loadMore()} onRetry={()=>void load(applied)} onOpen={open} nav={nav} switcher={switcher} profile={profile}/>;
 }
 
-export function ProjectsDiscoverView({role,filters,onFilters,onReset,filterError,atDefaults,status,error,items,hasMore,more,onMore,onRetry,onOpen,nav,switcher,onShowAll,profile}:{
- role:DiscoverRole;filters:DiscoverFilters;onFilters:(f:DiscoverFilters)=>void;onReset:()=>void;filterError:string|null;atDefaults:boolean;
- status:Status;error:ErrorInfo|null;items:ProjectCard[];hasMore:boolean;more:'idle'|'loading'|'error';onMore:()=>void;onRetry:()=>void;onOpen:(id:string)=>void;nav:(r:string)=>void;switcher?:ReactNode;onShowAll:()=>void;profile?:MatchProfile}){
- const investor=role==='investor',invest=filters.looking.includes('investitie');
- const investorDefault=investor&&atDefaults;
+export function ProjectsDiscoverView({role,filters,onFilters,onReset,atDefaults,status,error,items,hasMore,more,onMore,onRetry,onOpen,nav,switcher,profile}:{
+ role:DiscoverRole;filters:DiscoverFilters;onFilters:(f:DiscoverFilters)=>void;onReset:()=>void;atDefaults:boolean;
+ status:Status;error:ErrorInfo|null;items:ProjectCard[];hasMore:boolean;more:'idle'|'loading'|'error';onMore:()=>void;onRetry:()=>void;onOpen:(id:string)=>void;nav:(r:string)=>void;switcher?:ReactNode;profile?:MatchProfile}){
+ const investor=role==='investor';
  const count=activeFilterCount(role,filters);
  const profileEmpty=!profile||(!profile.skills.length&&!profile.roles.length);
  const matching=!investor&&filters.matchMe;
@@ -67,9 +64,7 @@ export function ProjectsDiscoverView({role,filters,onFilters,onReset,filterError
  let results:ReactNode;
  if(status==='loading')results=<Empty>Se caută proiecte…</Empty>;
  else if(status==='error')results=<Empty>Lista nu a putut fi încărcată.{error&&<><br/><small>{error.hint}</small><br/><small>Cod tehnic: {error.code}</small></>}<Button onClick={onRetry}><RefreshCw size={16}/> Încearcă din nou</Button></Empty>;
- else if(!items.length)results=investorDefault
-  ?<Empty>Niciun proiect publicat nu caută investiție momentan.<Button secondary onClick={onShowAll}>Arată toate proiectele publicate</Button></Empty>
-  :!atDefaults
+ else if(!items.length)results=!atDefaults
    ?matching
     ?<Empty>Niciun proiect publicat nu caută o competență sau un rol din profilul tău{count>1?' și, în același timp, nu corespunde celorlalte filtre alese':''}.<br/><small>Poți dezactiva „Potrivite cu profilul meu” sau poți adăuga competențe și roluri în profil.</small><Button secondary onClick={()=>set({matchMe:false})}>Dezactivează „Potrivite cu profilul meu”</Button><Button secondary onClick={()=>nav('settings')}>Editează profilul</Button></Empty>
     :<Empty>Niciun proiect nu corespunde filtrelor.<br/><small>Încearcă un text mai scurt, altă industrie sau mai puține opțiuni.</small><Button secondary onClick={onReset}>Resetează filtrele</Button></Empty>
@@ -81,9 +76,10 @@ export function ProjectsDiscoverView({role,filters,onFilters,onReset,filterError
  </>;
  return <>
   {investor?<Heading eyebrow="PROIECTE PUBLICATE" title={'Descoperă\nproiecte.'}/>:<Heading eyebrow="MATCH · ÎNTRE CREATORI" title={'Împreună, ideile\npot merge mai departe.'}/>}
-  <p className="intro">{investor?'Proiectele publicate de creatori. Deschide un proiect pentru detalii și pentru profilul proprietarului.':'Găsește proiecte publicate la care te poți alătura. Nu ai nevoie de un proiect propriu.'}</p>
+  <p className="intro">{investor?'Toate proiectele publicate de creatori. Deschide un proiect pentru detalii și pentru profilul proprietarului.':'Găsește proiecte publicate la care te poți alătura. Nu ai nevoie de un proiect propriu.'}</p>
   {switcher}
   {!investor&&<Section title="Descoperă proiecte"/>}
+  {investor&&<p className="notice">Proiectele care caută investiție, cu oferta pentru investitori și filtrele după sumă și tipul ofertei, sunt în Match → Oportunități. <button type="button" className="text-button" onClick={()=>nav('match')}>Vezi oportunitățile</button></p>}
   <FilterPanel count={count} onReset={onReset}>
    {!investor&&<div className="match-me">
     {profileEmpty
@@ -105,12 +101,6 @@ export function ProjectsDiscoverView({role,filters,onFilters,onReset,filterError
     <SkillFilterInput label="Competență căutată" value={filters.soughtSkill} onChange={v=>set({soughtSkill:v})}/>
     <label className="field"><span>Rol căutat</span><select value={filters.soughtRole} onChange={e=>set({soughtRole:e.target.value as ''|DesiredRole})}><option value="">Oricare</option>{DESIRED_ROLES.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></label>
    </div>}
-   {investor&&invest&&<>
-    <label className="field investment-cap"><span>Investiție totală căutată de proiect (maximum, EUR)</span><input inputMode="decimal" value={filters.maxInvestment} placeholder="ex. 50000" aria-describedby="cap-help" onChange={e=>onFilters(setMaxInvestment(filters,e.target.value))}/></label>
-    <p className="caption" id="cap-help">Suma totală pe care o caută proiectul, nu contribuția ta. Un proiect care caută 50.000 EUR poate accepta mai mulți investitori. Câmpul gol înseamnă fără plafon.</p>
-    {filters.maxInvestment.trim()&&!filterError&&<Toggle label="Include și proiectele cu „Investiție de stabilit”" checked={filters.includeUnknown} onChange={()=>set({includeUnknown:!filters.includeUnknown})}/>}
-   </>}
-   {filterError&&<p className="error" role="alert">{filterError}</p>}
   </FilterPanel>
   {status==='ready'&&<RefreshButton onClick={onRetry}/>}
   {results}

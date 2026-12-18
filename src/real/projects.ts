@@ -4,6 +4,7 @@ import type {SupabaseClient} from '@supabase/supabase-js';
 import {industries} from '../model.ts';
 import {parseFinancialInput} from '../financialInput.ts';
 import {DESIRED_ROLES,PARTICIPATION_LIMITS,foldSkill,normalizeSkill,type DesiredRole} from '../participation.ts';
+import {emptyOfferForm,formFromOffer,offerFormatProblems,offerMissing,offerPayload,parseOffer,type Offer,type OfferForm} from './offer.ts';
 
 export const MAX_PROJECTS=20;
 export const STAGES=[['idee','Idee'],['in_dezvoltare','În dezvoltare'],['lansat','Deja lansat']] as const;
@@ -43,24 +44,26 @@ export type PublicProject={id:string;owner_id:string;status:'draft'|'published';
 /** Doar proprietarul: tabelul project_private. */
 export type PrivateProject={unknown_financials:string[];plan_links:string[];sought_skills?:string[];sought_roles?:string[]}&Record<FinKey,number|string|null>;
 export type ProjectForm={title:string;summary:string;industry:string;stage:''|Stage;city:string;is_remote:boolean;looking_for:LookingFor[];
- fin:Record<FinKey,string>;unknown:FinKey[];links:string;sought_skills:string[];sought_roles:DesiredRole[]}&Record<TextKey,string>;
+ fin:Record<FinKey,string>;unknown:FinKey[];links:string;sought_skills:string[];sought_roles:DesiredRole[];
+ /** Etapa 8: oferta pentru investitori (folosită doar când proiectul caută Investiție). */
+ offer:OfferForm}&Record<TextKey,string>;
 
 export function emptyProjectForm():ProjectForm{
  return {title:'',summary:'',industry:'',stage:'',city:'',is_remote:false,looking_for:[],
   ...Object.fromEntries(TEXT_FIELDS.map(([k])=>[k,''])) as Record<TextKey,string>,
-  fin:Object.fromEntries(FIN_FIELDS.map(([k])=>[k,''])) as Record<FinKey,string>,unknown:[],links:'',sought_skills:[],sought_roles:[]};
+  fin:Object.fromEntries(FIN_FIELDS.map(([k])=>[k,''])) as Record<FinKey,string>,unknown:[],links:'',sought_skills:[],sought_roles:[],offer:emptyOfferForm()};
 }
 
 /** Suma din baza de date → text editabil (punct zecimal înlocuit cu virgulă, fără zerouri inutile). */
 const amountText=(v:number|string|null|undefined)=>v==null||v===''?'':String(v).replace(/(\.\d*?)0+$/,'$1').replace(/\.$/,'').replace('.',',');
 
-export function formFromProject(p:PublicProject,v:PrivateProject|null):ProjectForm{
+export function formFromProject(p:PublicProject,v:PrivateProject|null,offer:Offer|null=null):ProjectForm{
  const f=emptyProjectForm();
  return {...f,title:p.title??'',summary:p.summary??'',industry:industries.includes(p.industry)?p.industry:'',stage:isStage(p.stage)?p.stage:'',city:p.city??'',is_remote:!!p.is_remote,
   looking_for:(p.looking_for??[]).filter(isLooking),...Object.fromEntries(TEXT_FIELDS.map(([k])=>[k,p[k]??''])) as Record<TextKey,string>,
   fin:Object.fromEntries(FIN_FIELDS.map(([k])=>[k,amountText(v?.[k])])) as Record<FinKey,string>,
   unknown:(v?.unknown_financials??[]).filter(isFinKey),links:(v?.plan_links??[]).join('\n'),
-  sought_skills:strings(v?.sought_skills),sought_roles:orderRoles(strings(v?.sought_roles)).filter(isRole)};
+  sought_skills:strings(v?.sought_skills),sought_roles:orderRoles(strings(v?.sought_roles)).filter(isRole),offer:formFromOffer(offer)};
 }
 
 /** Text → sumă: gol = necompletat (null); maximum 2 zecimale; fără separatori de mii. */
@@ -84,6 +87,7 @@ export function formatProblems(f:ProjectForm):{step:number;text:string}[]{
  for(const [k,label] of FIN_FIELDS){if(f.unknown.includes(k))continue;const {problem}=parseAmount(f.fin[k]);if(problem)out.push({step:3,text:`Verifică „${label}”: ${problem}.`})}
  if(f.sought_skills.length>SOUGHT_SKILLS_MAX)out.push({step:5,text:`Poți adăuga cel mult ${SOUGHT_SKILLS_MAX} competențe căutate.`});
  if(f.sought_skills.some(x=>!normalizeSkill(x)||normalizeSkill(x).length>PARTICIPATION_LIMITS.skill))out.push({step:5,text:`Fiecare competență căutată trebuie să aibă între 1 și ${PARTICIPATION_LIMITS.skill} de caractere.`});
+ if(f.looking_for.includes('investitie'))for(const t of offerFormatProblems(f.offer))out.push({step:5,text:t});
  const links=parseLinks(f.links);
  if(links.length>LIMITS.links)out.push({step:4,text:`Poți adăuga cel mult ${LIMITS.links} linkuri.`});
  if(links.some(l=>l.length>LIMITS.link||!/^https?:\/\/\S+$/i.test(l)))out.push({step:4,text:'Fiecare link trebuie să înceapă cu https:// sau http:// (câte unul pe rând).'});
@@ -99,14 +103,24 @@ export function publishMissing(f:ProjectForm):{step:number;text:string}[]{
  if(!f.stage)out.push({step:0,text:'stadiul'});
  if(!f.is_remote&&!f.city.trim())out.push({step:0,text:'locația (un oraș sau „Remote / Online”)'});
  if(!f.looking_for.length)out.push({step:5,text:'ce caută proiectul (colegi, parteneri și/sau investiție)'});
+ // Etapa 8: oferta este obligatorie când proiectul caută Investiție.
+ if(f.looking_for.includes('investitie'))for(const t of offerMissing(f.offer,formInvestment(f)))out.push({step:5,text:t});
  return out;
+}
+
+/** Suma căutată din formular, dacă este estimată (pentru verificarea contribuției minime). */
+export function formInvestment(f:ProjectForm):number|null{
+ if(f.unknown.includes('investment_amount'))return null;
+ const v=parseAmount(f.fin.investment_amount).value;return v==null?null:Number(v);
 }
 
 /** Datele trimise la salvare, separate: public (projects) și privat (project_private). */
 export function savePayload(f:ProjectForm){
  const pub={title:f.title.trim(),summary:f.summary.trim(),industry:f.industry,stage:f.stage,city:f.city.trim(),is_remote:f.is_remote,
   looking_for:LOOKING_FOR.map(([id])=>id).filter(id=>f.looking_for.includes(id)),
-  ...Object.fromEntries(TEXT_FIELDS.map(([k])=>[k,f[k].trim()]))};
+  ...Object.fromEntries(TEXT_FIELDS.map(([k])=>[k,f[k].trim()])),
+  // Oferta se trimite doar când proiectul caută Investiție; altfel cea salvată se păstrează (nepublică).
+  ...(f.looking_for.includes('investitie')?{offer:offerPayload(f.offer)}:{})};
  // Sumele se păstrează și când „Caut investiție” este debifat; doar vizibilitatea se schimbă.
  const priv={...Object.fromEntries(FIN_FIELDS.map(([k])=>[k,parseAmount(f.fin[k]).value])),unknown_financials:FIN_FIELDS.map(([k])=>k).filter(k=>f.unknown.includes(k)),plan_links:parseLinks(f.links),
   // Competențele și rolurile căutate se păstrează și când „Colegi” și „Parteneri” sunt debifate; doar vizibilitatea publică se schimbă.
@@ -140,7 +154,9 @@ export function finDisplay(v:PrivateProject|null,k:FinKey){
 
 // ---------------------------------------------------------------------------
 export type OwnerCard={id:string;display_name:string;avatarUrl?:string};
-export type ProjectBundle={project:PublicProject;priv:PrivateProject|null;owner:OwnerCard|null};
+export type ProjectBundle={project:PublicProject;priv:PrivateProject|null;owner:OwnerCard|null;
+ /** Etapa 8: oferta, dacă este vizibilă (proprietarul o vede mereu; ceilalți doar la proiectele publicate care caută Investiție). */
+ offer?:Offer|null};
 export type SaveResult={id:string;status:'draft'|'published';updated_at:string};
 export type ProjectsApi={
  mine(userId:string):Promise<PublicProject[]>;
@@ -152,6 +168,7 @@ export type ProjectsApi={
 
 const PUBLIC_COLS='id,owner_id,status,title,summary,industry,stage,city,is_remote,looking_for,investment_public,sought_skills_public,sought_roles_public,created_at,updated_at,published_at,'+TEXT_FIELDS.map(([k])=>k).join(',');
 const PRIVATE_COLS='unknown_financials,plan_links,sought_skills,sought_roles,'+FIN_FIELDS.map(([k])=>k).join(',');
+const OFFER_COLS='types,equity_pct,profit_pct,profit_months,interest_pct,loan_months,other_text,purpose,multiple_investors,min_contribution,terms_negotiable';
 
 export function createProjectsApi(client:SupabaseClient):ProjectsApi{
  const fail=(error:unknown)=>{if(error)throw error};
@@ -166,15 +183,17 @@ export function createProjectsApi(client:SupabaseClient):ProjectsApi{
    fail(error);const project=data as unknown as PublicProject|null;if(!project)return null;
    const own=project.owner_id===userId;
    // Datele private se cer doar pentru proiectele proprii (RLS le refuză oricum celorlalți).
-   const [priv,owner]=await Promise.all([
+   const [priv,owner,offer]=await Promise.all([
     own?client.from('project_private').select(PRIVATE_COLS).eq('project_id',id).maybeSingle():Promise.resolve({data:null,error:null}),
-    client.from('profiles').select('id,display_name,avatar_path').eq('id',project.owner_id).maybeSingle()
+    client.from('profiles').select('id,display_name,avatar_path').eq('id',project.owner_id).maybeSingle(),
+    // Fără migrarea etapei 8, tabelul lipsește: proiectul se afișează în continuare, fără ofertă.
+    client.from('project_offers').select(OFFER_COLS).eq('project_id',id).maybeSingle().then(r=>r,()=>({data:null,error:null}))
    ]);
    fail(priv.error);fail(owner.error);
    let ownerCard:OwnerCard|null=null;
    const o=owner.data as {id:string;display_name:string;avatar_path:string|null}|null;
    if(o){ownerCard={id:o.id,display_name:o.display_name};if(o.avatar_path===`${o.id}/avatar.jpg`){const s=await client.storage.from('avatars').createSignedUrl(o.avatar_path,3600);ownerCard.avatarUrl=s.data?.signedUrl}}
-   return {project,priv:priv.data as unknown as PrivateProject|null,owner:ownerCard};
+   return {project,priv:priv.data as unknown as PrivateProject|null,owner:ownerCard,offer:offer.error?null:parseOffer(offer.data)};
   },
   async save(id,expected,status,form){
    const {pub,priv}=savePayload(form);
@@ -195,6 +214,7 @@ export function createProjectsApi(client:SupabaseClient):ProjectsApi{
 /** Mesaj pentru erorile de salvare. */
 export function projectErrorMessage(code?:string|null){
  if(code==='PT409')return 'Proiectul a fost modificat între timp, pe alt dispozitiv.';
+ if(code==='PT428')return 'Completează oferta pentru investitori (pasul 6): proiectul caută investiție.';
  if(code==='PT422')return `Ai atins limita de ${MAX_PROJECTS} de proiecte. Șterge o ciornă pentru a crea alta.`;
  if(code==='23514')return 'Unele câmpuri nu sunt completate corect sau lipsesc câmpuri obligatorii pentru publicare.';
  if(code==='42501')return 'Nu ai permisiunea pentru această operațiune (doar proprietarul cu rol Creator).';
@@ -209,25 +229,23 @@ export const DISCOVER_PAGE=12;
 export type DiscoverRole='creator'|'investor';
 export type ProjectCard={id:string;title:string;summary:string;industry:string;stage:string;city:string;is_remote:boolean;looking_for:string[];investment_public:number|null;sought_skills:string[];sought_roles:DesiredRole[];
  published_at:string;owner_id:string;owner_name:string;owner_avatar_path:string|null;ownerAvatarUrl?:string};
-export type DiscoverFilters={search:string;looking:LookingFor[];industry:string;stage:string;city:string;includeRemote:boolean;maxInvestment:string;includeUnknown:boolean;
+export type DiscoverFilters={search:string;looking:LookingFor[];industry:string;stage:string;city:string;includeRemote:boolean;
  /** Doar Creator: „Potrivite cu profilul meu”, „Competență căutată”, „Rol căutat”. */
  matchMe:boolean;soughtSkill:string;soughtRole:''|DesiredRole};
 export type DiscoverCursor={publishedAt:string;id:string};
 
-/** Valorile implicite pe rol: Investitorul pornește cu „Investiție” bifat (se poate debifa). */
-export const defaultDiscoverFilters=(role:DiscoverRole):DiscoverFilters=>({search:'',looking:role==='investor'?['investitie']:[],industry:'',stage:'',city:'',includeRemote:true,maxInvestment:'',includeUnknown:false,matchMe:false,soughtSkill:'',soughtRole:''});
+/** Valorile implicite (aceleași pentru ambele roluri). Etapa 8: „Descoperă” al Investitorului arată toate proiectele publicate;
+ *  filtrele pentru investiție (sumă, tipul ofertei) sunt în Match → Oportunități, ca să nu existe filtre dublate. */
+export const defaultDiscoverFilters=(_role:DiscoverRole):DiscoverFilters=>({search:'',looking:[],industry:'',stage:'',city:'',includeRemote:true,matchMe:false,soughtSkill:'',soughtRole:''});
 export const sameFilters=(a:DiscoverFilters,b:DiscoverFilters)=>JSON.stringify(a)===JSON.stringify(b);
 
-/** Comută o opțiune „ce caută”. Debifarea „Investiție” golește plafonul și opțiunea pentru sumele necunoscute, ca să nu rămână filtre ascunse. */
+/** Comută o opțiune „ce caută”. */
 export function toggleLooking(f:DiscoverFilters,l:LookingFor):DiscoverFilters{
  const on=f.looking.includes(l);
- const looking=on?f.looking.filter(x=>x!==l):[...f.looking,l];
- return l==='investitie'&&on?{...f,looking,maxInvestment:'',includeUnknown:false}:{...f,looking};
+ return {...f,looking:on?f.looking.filter(x=>x!==l):[...f.looking,l]};
 }
 /** Golirea orașului readuce „Include Remote / Online” la valoarea implicită (opțiunea este vizibilă doar cu oraș). */
 export const setCity=(f:DiscoverFilters,city:string):DiscoverFilters=>({...f,city,includeRemote:city.trim()?f.includeRemote:true});
-/** Golirea plafonului resetează opțiunea pentru sumele necunoscute (vizibilă doar cu plafon). */
-export const setMaxInvestment=(f:DiscoverFilters,v:string):DiscoverFilters=>({...f,maxInvestment:v,includeUnknown:v.trim()?f.includeUnknown:false});
 
 /** Câte filtre diferă de valorile implicite ale rolului (pentru „Filtre (n active)”). */
 export function activeFilterCount(role:DiscoverRole,f:DiscoverFilters){
@@ -237,7 +255,6 @@ export function activeFilterCount(role:DiscoverRole,f:DiscoverFilters){
  if(JSON.stringify(orderLooking(f.looking))!==JSON.stringify(d.looking))n++;
  if(f.industry)n++;if(f.stage)n++;
  if(f.city.trim()){n++;if(!f.includeRemote)n++}
- if(role==='investor'&&f.maxInvestment.trim()){n++;if(f.includeUnknown)n++}
  if(role==='creator'){if(f.matchMe)n++;if(f.soughtSkill.trim())n++;if(f.soughtRole)n++}
  return n;
 }
@@ -249,15 +266,8 @@ export function commonWithProfile(card:Pick<ProjectCard,'sought_skills'|'sought_
  return {skills:card.sought_skills.filter(s=>mine.has(foldSkill(s))),roles:card.sought_roles.filter(r=>profile.roles.includes(r))};
 }
 
-export function discoverFiltersProblem(f:DiscoverFilters){
- if(!f.maxInvestment.trim())return null;
- const {problem}=parseAmount(f.maxInvestment);
- return problem?`Investiția totală căutată (maximum): ${problem}.`:null;
-}
-
-/** Parametrii pentru discover_projects. Plafonul se trimite doar cu „Investiție” bifat (rol Investitor). */
+/** Parametrii pentru discover_projects. Plafonul de investiție nu se mai folosește aici (etapa 8: Match → Oportunități). */
 export function discoverArgs(role:DiscoverRole,f:DiscoverFilters,cursor:DiscoverCursor|null|undefined,limit:number){
- const cap=role==='investor'&&f.looking.includes('investitie')?parseAmount(f.maxInvestment).value:null;
  const city=f.city.replace(/\s+/g,' ').trim();
  return {
   p_search:f.search.replace(/\s+/g,' ').trim().slice(0,80)||null,
@@ -266,8 +276,8 @@ export function discoverArgs(role:DiscoverRole,f:DiscoverFilters,cursor:Discover
   p_stage:STAGES.some(([id])=>id===f.stage)?f.stage:null,
   p_city:city?city.slice(0,80):null,
   p_include_remote:city?f.includeRemote:true,
-  p_max_investment:cap,
-  p_include_unknown_investment:cap!==null&&f.includeUnknown,
+  p_max_investment:null,
+  p_include_unknown_investment:false,
   // Filtrele pentru competențe și roluri căutate sunt doar în modul Creator.
   p_sought_skill:role==='creator'?normalizeSkill(f.soughtSkill).slice(0,40)||null:null,
   p_sought_role:role==='creator'&&isRole(f.soughtRole)?f.soughtRole:null,

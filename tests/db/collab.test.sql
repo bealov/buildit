@@ -50,6 +50,8 @@ insert into public.projects (id, owner_id, status, title, summary, industry, sta
   (:'P4', :'O', 'published', 'Al doilea', 'Caută parteneri.', 'IT & Tech', 'idee', true, array['parteneri']),
   (:'P5', :'Q', 'published', 'Proiectul lui Q', 'Caută colegi.', 'IT & Tech', 'idee', true, array['colegi']);
 insert into public.project_private (project_id, plan_links) values (:'P1', array['https://plan.example/secret']);
+-- Etapa 8: oferta pentru investitori (necesară când un proiect publicat ajunge să caute investiție).
+insert into public.project_offers (project_id, types, purpose) values (:'P3', array['negociabil'], 'Test.'), (:'P4', array['negociabil'], 'Test.');
 
 -- ---------------------------------------------------------------------------
 -- 1. Structură și acces

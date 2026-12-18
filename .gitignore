@@ -10,3 +10,4 @@ tests/.render-people.mjs
 tests/.render-projects.mjs
 tests/.render-discover-projects.mjs
 tests/.render-collab.mjs
+tests/.render-invest.mjs

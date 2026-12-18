@@ -34,7 +34,7 @@ for(const roles of [['creator'],['investor'],['creator','investor']]){
  const nav=view('home',roles);has(nav,roles[0]==='investor'&&roles.length===1?'<span>Descoperă</span>':'<span>Proiecte</span>',`${label} navigare`);if(roles[0]==='investor'&&roles.length===1)lacks(nav,'<span>Explore</span>',`${label} navigare`);
 }
 const market=view('market',['creator']);has(market,'independent de Match',  'market');has(market,'fără un proiect publicat','market');has(market,'Explorează în modul demo','market');
-const match=view('match',['investor']);has(match,'Nu vei putea face Match cu propriile proiecte','match');
+{const match=view('match',['investor']);for(const t of ['Oportunități','Salvate','Cereri','MATCH · INVESTITOR','Se caută oportunități'])has(match,t,'match investitor');lacks(match,'în pregătire','match investitor');lacks(match,'Descoperă oameni','match investitor');}
 const ranking=view('ranking',['creator']);has(ranking,'separat de promovarea sponsorizată','ranking');
 // Setări: contactul este ascuns implicit (comutatoare nebifate)
 const settings=view('settings',['creator']);assert.equal((settings.match(/type="checkbox" checked=""/g)||[]).length,0,'contact ascuns implicit');checks++;
@@ -105,8 +105,8 @@ store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'creator'}));
 {const h=view('match',['creator']);has(h,'Descoperă oameni','Creator → Match');has(h,'Se caută persoane','Creator → Match (încărcare)');lacks(h,'Match-ul pentru investitori (interesul față de un proiect) este în pregătire','Creator → Match');}
 {const h=view('match',['creator','investor']);has(h,'Descoperă oameni','ambele roluri, mod Creator');}
 store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'investor'}));
-{const h=view('match',['creator','investor']);has(h,'Match-ul pentru investitori (interesul față de un proiect) este în pregătire','mod Investitor neschimbat');lacks(h,'Descoperă oameni','mod Investitor neschimbat');}
-{const h=view('match',['investor']);has(h,'Match-ul pentru investitori (interesul față de un proiect) este în pregătire','doar Investitor neschimbat');lacks(h,'Descoperă oameni','doar Investitor');}
+{const h=view('match',['creator','investor']);has(h,'Oportunități','mod Investitor: Match pentru investitori');lacks(h,'Descoperă oameni','mod Investitor');lacks(h,'în pregătire','mod Investitor');}
+{const h=view('match',['investor']);has(h,'Oportunități','doar Investitor');lacks(h,'Descoperă oameni','doar Investitor');}
 store.delete('buildit-real-mode');
 has(view('home',['creator']),'Descoperă oameni','acasă: acces rapid în modul Creator');
 has(view('people/b',['creator']),'Se încarcă profilul','profil public în cont');
@@ -166,7 +166,7 @@ has(page(null,'B',{state:{status:'missing'}}),'nu există sau nu este publicat',
 {const h=page({project:proj({status:'published'}),priv:privP,owner:ownerCard},'A',{modal:'unpublish'});has(h,'devine o ciornă privată','confirmare retragere');has(h,'Informațiile se păstrează','confirmare retragere');}
 // Formular
 const wiz=(initial,step=0)=>html(React.createElement(PP.ProjectWizard,{api:{},userId:'A',initial,nav:noop,notify:noop,startStep:step}));
-const emptyForm={title:'',summary:'',industry:'',stage:'',city:'',is_remote:false,looking_for:[],...textCols,fin:{monthly_revenue:'',fixed_costs:'',variable_costs:'',initial_investment:'',investment_amount:'',monthly_growth_pct:'',unit_price:'',unit_cost:''},unknown:[],links:'',sought_skills:[],sought_roles:[]};
+const emptyForm={title:'',summary:'',industry:'',stage:'',city:'',is_remote:false,looking_for:[],...textCols,fin:{monthly_revenue:'',fixed_costs:'',variable_costs:'',initial_investment:'',investment_amount:'',monthly_growth_pct:'',unit_price:'',unit_cost:''},unknown:[],links:'',sought_skills:[],sought_roles:[],offer:{types:[],equity_pct:'',profit_pct:'',profit_months:'',interest_pct:'',loan_months:'',other_text:'',purpose:'',multiple_investors:false,min_contribution:'',terms_negotiable:false}};
 {const init={id:null,updated_at:null,status:'draft',form:emptyForm};
  const s0=wiz(init,0);for(const t of ['PASUL 1 DIN 6','Dă formă ideii tale','Titlul proiectului','Descriere scurtă','Alege industria','Alege stadiul','Idee','În dezvoltare','Deja lansat','Oraș','Remote / Online','Salvează ciorna','Renunță','Continuă'])has(s0,t,'pas 1');
  lacks(s0,'Publică proiectul','publicarea doar la pasul 6');
@@ -199,9 +199,9 @@ store.delete('buildit-real-mode');
 // Descoperă proiecte (date simulate)
 await build({entryPoints:['src/real/DiscoverProjects.tsx'],bundle:true,platform:'node',format:'esm',packages:'external',loader:{'.css':'empty'},outfile:'tests/.render-discover-projects.mjs'});
 const DP=await import('./.render-discover-projects.mjs');
-const dflt=role=>({search:'',looking:role==='investor'?['investitie']:[],industry:'',stage:'',city:'',includeRemote:true,maxInvestment:'',includeUnknown:false,matchMe:false,soughtSkill:'',soughtRole:''});
+const dflt=()=>({search:'',looking:[],industry:'',stage:'',city:'',includeRemote:true,matchMe:false,soughtSkill:'',soughtRole:''});
 const card=(extra={})=>({id:'x1',title:'Cafenea de cartier',summary:'Cafenea cu specific local.',industry:'Retail',stage:'idee',city:'Cluj',is_remote:false,looking_for:['colegi'],investment_public:null,published_at:'2026-11-20T10:00:00Z',owner_id:'o1',owner_name:'Flavia Dev',owner_avatar_path:'o1/avatar.jpg',ownerAvatarUrl:'https://signed/o1',sought_skills:[],sought_roles:[],...extra});
-const dv=(role,extra={})=>html(React.createElement(DP.ProjectsDiscoverView,{role,filters:dflt(role),onFilters:noop,onReset:noop,filterError:null,atDefaults:true,status:'ready',error:null,items:[],hasMore:false,more:'idle',onMore:noop,onRetry:noop,onOpen:noop,nav:noop,onShowAll:noop,...extra}));
+const dv=(role,extra={})=>html(React.createElement(DP.ProjectsDiscoverView,{role,filters:dflt(role),onFilters:noop,onReset:noop,atDefaults:true,status:'ready',error:null,items:[],hasMore:false,more:'idle',onMore:noop,onRetry:noop,onOpen:noop,nav:noop,onShowAll:noop,...extra}));
 const NO_ACT=['Sunt interesat','Invită','Mesaj','Like','Trimite','swipe-actions','plan_links','secret','Venit','Costuri','@'];
 {const h=dv('creator',{items:[card(),card({id:'x2',title:'Platformă',looking_for:['investitie','colegi'],investment_public:50000,is_remote:true,city:''}),card({id:'x3',title:'Atelier',looking_for:['investitie'],investment_public:null}),card({id:'x4',title:'Grădină',looking_for:['investitie'],investment_public:0})]});
  for(const t of ['MATCH · ÎNTRE CREATORI','Descoperă proiecte','Nu ai nevoie de un proiect propriu','Caută în titlu și descriere','Ce caută proiectul','Industrie','Stadiu','Oraș','Cafenea de cartier','Cafenea cu specific local.','Idee','Retail','Cluj','Caută: Colegi','Investiție căutată: 50.000 EUR','Investiție de stabilit','Investiție căutată: 0 EUR','Remote / Online','Flavia Dev','https://signed/o1','Publicat la','Vezi proiectul','4 proiecte','Ciornele și datele financiare private nu sunt afișate'])has(h,t,'creator: listă');
@@ -209,19 +209,18 @@ const NO_ACT=['Sunt interesat','Invită','Mesaj','Like','Trimite','swipe-actions
  lacks(h,'Investiție totală căutată','creator: fără plafon');
  assert.equal((h.match(/Investiție căutată|Investiție de stabilit/g)||[]).length,3,'investiția apare doar la proiectele care caută investiție');checks++;}
 {const h=dv('investor',{items:[card({looking_for:['investitie'],investment_public:9000})]});
- for(const t of ['PROIECTE PUBLICATE','Descoperă','Investiție totală căutată de proiect (maximum, EUR)','nu contribuția ta','50.000 EUR poate accepta mai mulți investitori','aria-pressed="true" class="active">Investiție'])has(h,t,'investitor');
- lacks(h,'MATCH · ÎNTRE CREATORI','investitor');lacks(h,'Include și proiectele cu','opțiunea apare doar cu plafon');}
-has(dv('investor',{filters:{...dflt('investor'),maxInvestment:'50000'},atDefaults:false,items:[card()]}),'Include și proiectele cu „Investiție de stabilit”','investitor cu plafon');
-lacks(dv('investor',{filters:{...dflt('investor'),looking:[]},atDefaults:false,items:[card()]}),'Investiție totală căutată','plafon ascuns fără „Investiție”');
+ for(const t of ['PROIECTE PUBLICATE','Descoperă','Toate proiectele publicate','Match → Oportunități','Vezi oportunitățile','Investiție căutată: 9000'.replace('9000','9.000')])has(h,t,'investitor');
+ // Etapa 8: filtrele pentru investiție sunt doar în Oportunități (fără dublare).
+ for(const t of ['Investiție totală căutată','Include și proiectele cu','aria-pressed="true" class="active">Investiție'])lacks(h,t,'investitor: fără filtre de investiție în Descoperă');
+ lacks(h,'MATCH · ÎNTRE CREATORI','investitor');}
 has(dv('creator',{filters:{...dflt('creator'),city:'Cluj'},atDefaults:false,items:[card()]}),'Include și proiectele Remote / Online','Remote doar cu oraș');
 lacks(dv('creator',{items:[card()]}),'Include și proiectele Remote','Remote ascuns fără oraș');
 has(dv('creator',{status:'loading'}),'Se caută proiecte','încărcare');
 {const h=dv('creator',{status:'error',error:{code:'PGRST202',hint:'Aplică migrarea'}});has(h,'Cod tehnic: PGRST202','eroare');has(h,'Încearcă din nou','eroare');}
 {const h=dv('creator');has(h,'Încă nu există proiecte publicate de alți utilizatori','creator gol');has(h,'Mergi la Proiecte','creator gol');lacks(h,'Cafenea','fără proiecte fictive');}
-{const h=dv('investor');has(h,'Niciun proiect publicat nu caută investiție momentan','investitor gol (implicit)');has(h,'Arată toate proiectele publicate','investitor gol');lacks(h,'Mergi la Proiecte','investitor gol');}
+{const h=dv('investor');has(h,'Încă nu există proiecte publicate de alți utilizatori','investitor gol (implicit)');lacks(h,'Mergi la Proiecte','investitor gol');}
 {const h=dv('creator',{filters:{...dflt('creator'),search:'zzz'},atDefaults:false});has(h,'Niciun proiect nu corespunde filtrelor','fără rezultate');has(h,'Resetează filtrele','fără rezultate');}
 has(dv('creator',{items:[card()],hasMore:true}),'Arată mai multe','paginare');
-has(dv('investor',{filters:{...dflt('investor'),maxInvestment:'1,234'},filterError:'Investiția totală căutată (maximum): folosește cel mult două zecimale.',atDefaults:false}),'cel mult două zecimale','plafon invalid');
 // Competențe și roluri căutate + „Potrivite cu profilul meu”
 const prof={skills:['marketing',' GRADINARIT '],roles:['cofondator']};
 {const h=dv('creator',{profile:prof,items:[card({sought_skills:['Marketing','Grădinărit','Design','Vânzări','Finanțe'],sought_roles:['cofondator','team_leader']}),card({id:'x2',title:'Fără comun',sought_skills:['Design'],sought_roles:['membru_echipa']})]});
@@ -286,8 +285,8 @@ await build({entryPoints:['src/real/Requests.tsx'],bundle:true,platform:'node',f
 {
  const C=await import('./.render-collab.mjs');
  const ctx={api:{},refresh:async()=>{},notify:noop,onMatch:noop};
- const req=(x={})=>({id:'r1',project_id:'p1',project_title:'Atelier verde',project_available:true,kind:'solicitare',incoming:true,other_id:'m',other_name:'Maria Pop',other_avatar_path:null,message:'Aș vrea să ajut la marketing.',status:'in_asteptare',close_reason:null,created_at:'2026-12-10T10:00:00Z',responded_at:null,retry_after:null,...x});
- const mt=(x={})=>({id:'m1',project_id:'p1',project_title:'Atelier verde',project_available:true,is_owner:true,other_id:'m',other_name:'Maria Pop',other_avatar_path:null,via:'acceptare',first_matched_at:'2026-12-11T10:00:00Z',matched_at:'2026-12-11T10:00:00Z',ended_at:null,ended_by_me:null,retry_after:null,other_email:null,other_link:null,...x});
+ const req=(x={})=>({id:'r1',domain:'colaborare',is_owner:true,project_id:'p1',project_title:'Atelier verde',project_available:true,kind:'solicitare',incoming:true,other_id:'m',other_name:'Maria Pop',other_avatar_path:null,message:'Aș vrea să ajut la marketing.',status:'in_asteptare',close_reason:null,created_at:'2026-12-10T10:00:00Z',responded_at:null,retry_after:null,...x});
+ const mt=(x={})=>({id:'m1',domain:'colaborare',project_id:'p1',project_title:'Atelier verde',project_available:true,is_owner:true,other_id:'m',other_name:'Maria Pop',other_avatar_path:null,via:'acceptare',first_matched_at:'2026-12-11T10:00:00Z',matched_at:'2026-12-11T10:00:00Z',ended_at:null,ended_by_me:null,retry_after:null,other_email:null,other_link:null,...x});
  const rv=(data,tab,extra={})=>html(React.createElement(C.RequestsView,{state:{data,status:'ready'},tab,setTab:noop,ctx,nav:noop,...extra}));
  let h=rv({requests:[req()],matches:[]},'received');
  has(h,'Primite (1)','număr cereri primite');has(h,'Vrea să se alăture','tip cerere');has(h,'Aș vrea să ajut la marketing.','mesaj');has(h,'Acceptă','acceptare');has(h,'Refuză','refuz');has(h,'«Atelier verde»','proiect');lacks(h,'@','fără email în cereri');
@@ -336,6 +335,88 @@ await build({entryPoints:['src/real/Requests.tsx'],bundle:true,platform:'node',f
  h=view('match',['creator']);has(h,'>Cereri<','fila Cereri');has(h,'>Oameni<','fila Oameni');
  h=view('settings',['creator']);has(h,'apar doar persoanelor cu care ai un Match activ','setări: contact după Match');lacks(h,'vor fi aplicate când Match-ul','setări: text vechi');
  h=view('home',['creator']);has(h,'Cereri și Match-uri','acasă: acces rapid');
+ store.delete('buildit-real-mode');
+}
+// Etapa 8 · Investitori (date simulate)
+await build({entryPoints:['src/real/Invest.tsx'],bundle:true,platform:'node',format:'esm',packages:'external',loader:{'.css':'empty'},outfile:'tests/.render-invest.mjs'});
+{
+ const I=await import('./.render-invest.mjs');
+ const C=await import('./.render-collab.mjs');
+ const emptyOffer={types:[],equity_pct:'',profit_pct:'',profit_months:'',interest_pct:'',loan_months:'',other_text:'',purpose:'',multiple_investors:false,min_contribution:'',terms_negotiable:false};
+ const offer={types:['participatie','rambursare'],equity_pct:10,profit_pct:null,profit_months:null,interest_pct:8,loan_months:36,other_text:'',purpose:'Utilaje pentru atelier.',multiple_investors:true,min_contribution:5000,terms_negotiable:true};
+ const ctx={api:{},refresh:async()=>{},notify:noop,onMatch:noop};
+ const saved={list:[],toggle:async()=>{},refresh:async()=>{}};
+ // Pasul 6: câmpurile ofertei sunt contextuale
+ {const h=html(React.createElement(I.OfferFields,{form:emptyOffer,onChange:noop}));
+  for(const t of ['Ce oferi investitorilor?','Participație în companie','Procent din profit','Rambursare cu dobândă','Negociabil','Altă formă de colaborare','Destinația investiției','Accept mai mulți investitori'])has(h,t,'ofertă goală');
+  for(const t of ['Participație oferită','Dobândă anuală','Contribuția minimă','Condițiile sunt negociabile','Pe card:'])lacks(h,t,'ofertă goală: câmpuri doar pentru variantele alese');}
+ {const h=html(React.createElement(I.OfferFields,{form:{...emptyOffer,types:['participatie','rambursare'],equity_pct:'10',interest_pct:'8',loan_months:'36',multiple_investors:true},onChange:noop}));
+  for(const t of ['Participație oferită','Dobândă anuală','Rambursare în','Contribuția minimă (opțional)','Condițiile sunt negociabile','Pe card:','Participație 10% · Rambursare 8%'])has(h,t,'ofertă completată');lacks(h,'Procent din profit</span><span class="input-suffix"','profit nebifat');}
+ lacks(html(React.createElement(I.OfferFields,{form:{...emptyOffer,types:['negociabil']},onChange:noop})),'Condițiile sunt negociabile','„Negociabil” ales: fără bifa separată');
+ {const wizI=html(React.createElement(PP.ProjectWizard,{api:{},userId:'A',initial:{id:null,updated_at:null,status:'draft',form:{...emptyForm,looking_for:['investitie']}},nav:noop,notify:noop,startStep:5}));has(wizI,'Ce oferi investitorilor?','pas 6: ofertă cu Investiție');has(wizI,'Oferta: Oferta nu este precizată încă','previzualizare ofertă');
+  lacks(html(React.createElement(PP.ProjectWizard,{api:{},userId:'A',initial:{id:null,updated_at:null,status:'draft',form:{...emptyForm,looking_for:['colegi']}},nav:noop,notify:noop,startStep:5})),'Ce oferi investitorilor?','pas 6: fără Investiție, fără ofertă');}
+ // Pagina proiectului: oferta detaliată, vizibilă tuturor; îndemn pentru proprietar fără ofertă
+ {const h=page({project:proj({status:'published'}),priv:null,owner:ownerCard,offer},'B');for(const t of ['Oferta pentru investitori','Participație în companie: 10%','Rambursare cu dobândă: 8% pe an, în 36 luni','Condițiile sunt negociabile.','Utilaje pentru atelier.','Acceptă mai mulți investitori · contribuție minimă 5.000 EUR','nu reprezintă o obligație contractuală'])has(h,t,'ofertă publică');lacks(h,'Editează oferta','alt utilizator: fără editare');}
+ has(page({project:proj({status:'published'}),priv:null,owner:ownerCard,offer:null},'B'),'Oferta nu este precizată încă','proiect vechi fără ofertă');
+ {const h=page({project:proj({status:'published'}),priv:privP,owner:ownerCard,offer:null},'A');has(h,'oferta pentru investitori nu este completată','proprietar fără ofertă');has(h,'Completează oferta','proprietar: îndemn');}
+ lacks(page({project:proj({status:'published',looking_for:['colegi']}),priv:null,owner:ownerCard,offer},'B'),'Oferta pentru investitori','fără Investiție: oferta nu apare');
+ // Oportunități
+ const opp=(x={})=>({id:'o1',title:'Livada nouă',summary:'Pomi fructiferi.',industry:'Agricultură',stage:'idee',city:'Iași',is_remote:false,looking_for:['investitie'],investment_public:40000,published_at:'2026-12-10T10:00:00Z',owner_id:'c1',owner_name:'Corina',owner_avatar_path:null,offer,saved:false,...x});
+ const dOpp={search:'',industry:'',stage:'',city:'',includeRemote:true,minAmount:'',maxAmount:'',includeUnknown:false,offerTypes:[]};
+ const ov=(extra={})=>html(React.createElement(I.OpportunitiesView,{filters:dOpp,onFilters:noop,onReset:noop,filterError:null,atDefaults:true,status:'ready',error:null,items:[],hasMore:false,more:'idle',onMore:noop,onRetry:noop,onOpen:noop,data:null,saved,ctx,...extra}));
+ {const h=ov({items:[opp(),opp({id:'o2',title:'Fără ofertă',offer:null,investment_public:null})]});
+  for(const t of ['Oportunități','MATCH · INVESTITOR','Investiția totală căutată de proiect (EUR)','De la','Până la','Tipul ofertei','Livada nouă','Investiție căutată: 40.000 EUR','Oferta: Participație 10% · Rambursare 8% · condiții negociabile','Oferta: Oferta nu este precizată încă','Investiție de stabilit','aria-label="Salvează proiectul"','2 oportunități','nu reprezintă o obligație contractuală'])has(h,t,'oportunități');
+  for(const t of ['Buget','buget minim','@','Investitori interesați'])lacks(h,t,'oportunități: fără date private sau contoare publice');}
+ has(ov(),'Niciun proiect publicat nu caută investiție momentan','oportunități goale');
+ has(ov({filters:{...dOpp,minAmount:'100'},atDefaults:false}),'Include și proiectele cu „Investiție de stabilit”','opțiunea apare doar cu sumă');lacks(ov(),'Include și proiectele cu','fără sumă: opțiune ascunsă');
+ has(ov({status:'error',missing:true}),'20261229000000_investor_connections.sql','migrare lipsă');
+ has(ov({items:[opp()],data:{requests:[{id:'i',domain:'investitie',is_owner:false,project_id:'o1',other_id:'c1',kind:'interes',incoming:false,status:'in_asteptare'}],matches:[]}}),'Interes trimis','starea pe card');
+ // Salvate
+ {const h=html(React.createElement(I.SavedProjects,{saved:{...saved,list:[{project_id:'o1',saved_at:'2026-12-11T00:00:00Z',available:true,card:opp({saved:true})},{project_id:'gone',saved_at:'2026-12-11T00:00:00Z',available:false,card:null}]},open:noop,data:null,notify:noop}));
+  for(const t of ['MATCH · INVESTITOR','Lista ta privată','Livada nouă','Proiect indisponibil','Elimină din salvate','aria-pressed="true"','2 proiecte salvate'])has(h,t,'salvate');}
+ has(html(React.createElement(I.SavedProjects,{saved,open:noop,data:null,notify:noop})),'Nu ai proiecte salvate','salvate goale');
+ // Pagina proiectului (Investitor)
+ {const pp=proj({status:'published',owner_id:'C'});
+  const iv=(data,extra={})=>html(React.createElement(I.InvestProject,{project:pp,owner:'Corina',data,saved,ctx,nav:noop,...extra}));
+  {const h=iv({requests:[],matches:[]});has(h,'Sunt interesat','investitor: interes');has(h,'Salvează proiectul','investitor: salvare');has(h,'Nu reprezintă o investiție','sensul Match-ului');}
+  has(iv({requests:[{id:'i',domain:'investitie',project_id:'p1',other_id:'C',kind:'interes',incoming:false,status:'in_asteptare',created_at:'2026-12-12T00:00:00Z'}],matches:[]}),'Aștepți răspunsul lui Corina','interes trimis');
+  has(iv({requests:[{id:'i',domain:'investitie',project_id:'p1',other_id:'C',kind:'propunere',incoming:true,status:'in_asteptare',message:'Salut!',created_at:'2026-12-12T00:00:00Z'}],matches:[]}),'Acceptă propunerea','propunere primită');
+  has(iv({requests:[],matches:[],investMissing:true}),'20261229000000_investor_connections.sql','migrare lipsă');
+  lacks(html(React.createElement(I.InvestProject,{project:proj({status:'published',owner_id:'C',looking_for:['colegi']}),owner:'Corina',data:{requests:[],matches:[]},saved,ctx,nav:noop})),'Sunt interesat','fără Investiție: fără interes');}
+ // E7: doar proprietarul vede numărul investitorilor interesați
+ {const d={requests:[{id:'i1',domain:'investitie',is_owner:true,project_id:'p1',kind:'interes',incoming:true,status:'in_asteptare'},{id:'i2',domain:'investitie',is_owner:true,project_id:'p1',kind:'interes',incoming:true,status:'in_asteptare'}],matches:[]};
+  has(html(React.createElement(I.OwnInvestInterest,{project:proj({status:'published'}),data:d,nav:noop})),'2 investitori interesați (vizibil doar ție)','E7');
+  has(html(React.createElement(C.OwnProjectRequests,{project:proj({status:'published'}),data:{...d,requests:[...d.requests,{id:'c',domain:'colaborare',project_id:'p1',incoming:true,status:'in_asteptare'}]},nav:noop})),'1 cerere primită','colaborările numărate separat');}
+ // Investitori (Creator) și „Propune proiectul”
+ {const iv=(extra={})=>html(React.createElement(I.InvestorsView,{filters:{search:'',industry:'',city:''},onFilters:noop,onReset:noop,atDefaults:true,status:'ready',error:null,items:[],hasMore:false,more:'idle',onMore:noop,onRetry:noop,onOpen:noop,...extra}));
+  const h=iv({items:[{id:'v1',display_name:'Vlad Investitor',avatar_path:null,bio:'Agricultură.',city:'Iași',company:'Fond',industries:'Agricultură',objectives:'Proiecte locale',created_at:''}]});
+  for(const t of ['Prezintă-ți','Vlad Investitor','Fond · Iași','Interese: Proiecte locale','Vezi profilul','Bugetul și preferințele private'])has(h,t,'investitori');lacks(h,'Buget minim','investitori: bugetul rămâne privat');
+  has(iv(),'Niciun investitor nu acceptă propuneri directe','investitori gol');}
+ {const pv=(open,own,data={requests:[],matches:[]})=>html(React.createElement(I.ProposeProject,{investor:{id:'v1',name:'Vlad'},open,data,ownProjects:own,ctx,nav:noop}));
+  const mine=[proj({status:'published',looking_for:['investitie']})];
+  has(pv(true,mine),'Propune proiectul','propunere posibilă');
+  has(pv(false,mine),'Vlad nu acceptă propuneri directe','fără acord: fără buton');lacks(pv(false,mine),'Propune proiectul</button>','fără acord');
+  has(pv(false,mine,{requests:[{id:'i',domain:'investitie',project_id:'p1',other_id:'v1',kind:'interes',incoming:true,status:'in_asteptare'}],matches:[]}),'și-a arătat interesul, în așteptare','interes primit: propunerea face Match');
+  has(pv(true,[proj({status:'published',looking_for:['colegi']})]),'ai nevoie de un proiect publicat care caută Investiție','fără proiect eligibil');}
+ // Cereri (Investitor) și Match cu investitor
+ {const rq={id:'i1',domain:'investitie',is_owner:false,project_id:'p1',project_title:'Atelier verde',project_available:true,kind:'propunere',incoming:true,other_id:'A',other_name:'Ana Pop',other_avatar_path:null,message:'',status:'in_asteptare',close_reason:null,created_at:'2026-12-10T10:00:00Z',responded_at:null,retry_after:null};
+  const h=html(React.createElement(C.RequestsView,{mode:'investor',state:{data:{requests:[rq],matches:[]},status:'ready'},tab:'received',setTab:noop,ctx,nav:noop}));
+  has(h,'Îți propune proiectul','investitor: propunere');has(h,'Acceptă','investitor: acceptare');lacks(h,'domain-tag','investitor: un singur domeniu, fără etichete');
+  has(html(React.createElement(C.RequestsView,{mode:'investor',state:{data:{requests:[],matches:[]},status:'ready'},tab:'received',setTab:noop,ctx,nav:noop})),'Accept propuneri de la Creatori','investitor: cereri goale');
+  const mixed=html(React.createElement(C.RequestsView,{state:{data:{requests:[{...rq,kind:'interes',is_owner:true}],matches:[]},status:'ready'},tab:'received',setTab:noop,ctx,nav:noop}));has(mixed,'Investitor interesat','creator: interes primit');has(mixed,'>Investiție<','creator: eticheta domeniului');
+  const m=html(React.createElement(C.MatchModal,{notice:{project:'Atelier verde',other:'Vlad',domain:'investitie'},close:noop,open:noop}));has(m,'să discutați despre o investiție','Match investitor');has(m,'nu reprezintă o investiție','Match investitor: fără obligații');}
+ // „BuildIT în cifre”: doar totaluri; fără secțiune dacă lipsesc datele
+ {const h=html(React.createElement(I.PlatformStatsView,{stats:{users:1234,published_projects:12,creator_matches:3,investor_connections:2}}));
+  for(const t of ['BuildIT în cifre','Utilizatori înregistrați','1.234','Proiecte publicate','Match-uri între Creatori','Conexiuni cu Investitori','nu sunt investiții efectuate'])has(h,t,'statistici');}
+ assert.equal(html(React.createElement(I.PlatformStatsView,{stats:'missing'})),'','fără migrare: fără cifre');checks++;
+ assert.equal(html(React.createElement(I.PlatformStatsView,{stats:'error'})),'','eroare: fără cifre inventate');checks++;
+ // Integrare: Acasă și Setări
+ for(const roles of [['creator'],['investor']]){store.set('buildit-real-mode',JSON.stringify({userId:'A',role:roles[0]}));has(view('home',roles),'BuildIT în cifre',`acasă ${roles[0]}: statistici`)}
+ store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'investor'}));
+ {const h=view('home',['investor']);has(h,'Oportunități','acasă investitor');has(h,'Proiecte salvate','acasă investitor');lacks(h,'Interesul investitorilor','acasă: fără text învechit');}
+ has(view('settings',['investor']),'Se încarcă setarea pentru propuneri','setări investitor');lacks(view('settings',['creator']),'propuneri','setări creator: fără setarea investitorului');
+ store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'creator'}));
+ {const h=view('match',['creator']);for(const t of ['>Oameni<','>Proiecte<','>Investitori<','>Cereri<'])has(h,t,'Match creator: 4 file');}
  store.delete('buildit-real-mode');
 }
 console.log(`${checks} verificări de randare pentru conturile reale (date simulate, fără Supabase).`);

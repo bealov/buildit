@@ -190,11 +190,12 @@ export function PersonProfileView({state,onRetry,back,backLabel='Înapoi la Desc
   <div className="profile-card panel"><div className="large-avatar"><Avatar profile={{name:p.display_name,photo:p.avatarUrl}}/></div><h2>{p.display_name}</h2>{p.roles.map(r=><span className="tag" key={r}>{roleLabel[r]}</span>)}
    <p>{p.bio||'Această persoană nu a adăugat încă o descriere.'}</p>
    {(p.city||p.company)&&<small>{[p.city,p.company].filter(Boolean).join(' · ')}</small>}
-   <div className="participation-summary"><div className="tags">{p.wants_to_develop&&<span className="tag intent">Dezvoltă un proiect</span>}{p.wants_to_join&&<span className="tag intent">Vrea să se alăture unui proiect</span>}</div></div>
-   <Facts skills={participation.skills} roles={participation.roles} hours={participation.hours} all/>
+   {/* Etapa 8: un investitor fără rolul Creator nu are competențe sau disponibilitate de afișat. */}
+   {p.roles.includes('creator')&&<><div className="participation-summary"><div className="tags">{p.wants_to_develop&&<span className="tag intent">Dezvoltă un proiect</span>}{p.wants_to_join&&<span className="tag intent">Vrea să se alăture unui proiect</span>}</div></div>
+   <Facts skills={participation.skills} roles={participation.roles} hours={participation.hours} all/></>}
    {(p.industries||p.objectives)&&<dl className="person-facts">{p.industries&&<><dt>Industrie de interes</dt><dd>{p.industries}</dd></>}{p.objectives&&<><dt>Obiective</dt><dd>{p.objectives}</dd></>}</dl>}
   </div>
-  {actions?actions(p):<p className="notice">Contactul nu este afișat. Cererile de colaborare sunt disponibile în modul Creator.</p>}
+  {actions?actions(p):<p className="notice">Contactul nu este afișat. Cererile de colaborare și propunerile către investitori sunt disponibile în modul Creator.</p>}
   <Button secondary onClick={back}>{backLabel}</Button>
  </>;
 }

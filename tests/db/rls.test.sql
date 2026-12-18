@@ -331,7 +331,7 @@ select t.expect_error('A: NU poate schimba proprietarul', $$update public.projec
 select t.expect_error('A: NU poate scrie direct suma publică', $$update public.projects set investment_public = 1 where id = '$$ || :'pa' || $$'$$, array['42501']);
 select t.expect_error('A: NU poate crea un proiect pentru alt proprietar', $$insert into public.projects (owner_id, title) values ('66666666-6666-6666-6666-666666666666', 'x')$$, array['42501']);
 select t.expect_affected('A: NU poate șterge un proiect publicat (0 rânduri)', $$delete from public.projects where id = '$$ || :'pa' || $$'$$, 0);
-select id as pa, updated_at as pa_ts from public.save_project(:'pa', :'pa_ts', 'published', '{"title":"Atelier verde","summary":"Mobilier din materiale reciclate.","industry":"Producție","stage":"in_dezvoltare","is_remote":true,"looking_for":["investitie","colegi"]}', '{"investment_amount":"25000.50"}') \gset
+select id as pa, updated_at as pa_ts from public.save_project(:'pa', :'pa_ts', 'published', '{"title":"Atelier verde","summary":"Mobilier din materiale reciclate.","industry":"Producție","stage":"in_dezvoltare","is_remote":true,"looking_for":["investitie","colegi"],"offer":{"types":["negociabil"],"purpose":"Utilaje pentru atelier."}}', '{"investment_amount":"25000.50"}') \gset
 select t.expect_rows('A: caută investiție cu sumă estimată → suma este publică', $$select 1 from public.projects where id = '$$ || :'pa' || $$' and investment_public = 25000.50 and looking_for = array['colegi', 'investitie']$$, 1);
 select id as pa, updated_at as pa_ts from public.save_project(:'pa', :'pa_ts', 'published', '{"title":"Atelier verde","summary":"Mobilier din materiale reciclate.","industry":"Producție","stage":"in_dezvoltare","is_remote":true,"looking_for":["investitie"]}', '{"investment_amount":"25000.50","unknown_financials":["investment_amount"]}') \gset
 select t.expect_rows('A: investiție „de stabilit” (neestimată) → publicarea este permisă, suma nu este publică', $$select 1 from public.projects p join public.project_private pp on pp.project_id = p.id where p.id = '$$ || :'pa' || $$' and p.status = 'published' and p.investment_public is null and pp.investment_amount = 25000.50$$, 1);
@@ -384,6 +384,11 @@ insert into public.project_private (project_id, investment_amount, unknown_finan
   ('a0000000-0000-4000-8000-000000000004', 0, '{}', null, '{}'),
   ('a0000000-0000-4000-8000-000000000005', 100, '{}', null, '{}'),
   ('a0000000-0000-4000-8000-000000000006', null, '{}', null, '{}');
+-- Etapa 8: proiectele care caută investiție au oferta completată (regula de publicare se aplică la salvările utilizatorilor).
+insert into public.project_offers (project_id, types, purpose) values
+  ('a0000000-0000-4000-8000-000000000002', array['negociabil'], 'Dezvoltarea platformei.'),
+  ('a0000000-0000-4000-8000-000000000003', array['negociabil'], 'Utilaje.'),
+  ('a0000000-0000-4000-8000-000000000004', array['negociabil'], 'Sere.');
 update public.projects set published_at = case id
   when 'a0000000-0000-4000-8000-000000000001' then '2026-11-20T10:00:00Z'::timestamptz
   when 'a0000000-0000-4000-8000-000000000002' then '2026-11-21T10:00:00Z'::timestamptz

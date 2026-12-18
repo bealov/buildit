@@ -432,7 +432,10 @@ test('projects: draft may be incomplete; publishing needs the required fields; R
  assert.deepEqual(publishMissing(pform(ok)),[]);
  assert.equal(publishMissing(pform({...ok,is_remote:false})).length,1,'fără Remote, orașul este obligatoriu');
  assert.deepEqual(publishMissing(pform({...ok,is_remote:false,city:'Cluj'})),[]);
- assert.deepEqual(publishMissing(pform({...ok,looking_for:['investitie']})),[],'investiția fără sumă poate fi publicată');
+ // Etapa 8: oferta este obligatorie când proiectul caută Investiție; suma poate rămâne „de stabilit”.
+ assert.deepEqual(publishMissing(pform({...ok,looking_for:['investitie']})).map(m=>m.text),['ce oferi investitorilor (cel puțin o variantă)'],'fără ofertă: nu se publică');
+ assert.deepEqual(publishMissing(pform({...ok,looking_for:['investitie'],offer:{...emptyOfferForm(),types:['negociabil'],purpose:'Utilaje'}})),[],'investiția fără sumă poate fi publicată, cu oferta completă');
+ assert.deepEqual(publishMissing(pform({...ok,looking_for:['colegi']})),[],'fără Investiție, oferta nu este cerută');
  assert.ok(formatProblems(pform({links:'javascript:alert(1)'})).length);
  assert.ok(formatProblems(pform({links:Array.from({length:6},(_,i)=>'https://x.ro/'+i).join('\n')})).length);
 });
@@ -510,29 +513,20 @@ test('projects api: private data is requested only for own projects; save is one
 
 // ---------------------------------------------------------------------------
 // Descoperă proiecte
-import {defaultDiscoverFilters,toggleLooking,setCity,setMaxInvestment,discoverArgs,discoverFiltersProblem,createDiscoverProjectsApi,DISCOVER_PAGE} from '../src/real/projects.ts';
+import {defaultDiscoverFilters,toggleLooking,setCity,discoverArgs,createDiscoverProjectsApi,DISCOVER_PAGE} from '../src/real/projects.ts';
 
-test('discover projects: role defaults; unticking „Investiție” clears the cap and the unknown option',()=>{
- assert.deepEqual(defaultDiscoverFilters('investor').looking,['investitie'],'Investitor: „Investiție” preselectat');
+test('discover projects: same defaults for both roles (etapa 8: investment filters live in Match → Oportunități)',()=>{
+ assert.deepEqual(defaultDiscoverFilters('investor').looking,[],'Investitor: toate proiectele publicate');
  assert.deepEqual(defaultDiscoverFilters('creator').looking,[],'Creator: fără preselecție');
- const f={...defaultDiscoverFilters('investor'),maxInvestment:'50000',includeUnknown:true};
- const off=toggleLooking(f,'investitie');
- assert.deepEqual(off.looking,[]);assert.equal(off.maxInvestment,'','plafon golit');assert.equal(off.includeUnknown,false,'opțiune resetată');
- const other=toggleLooking(f,'colegi');assert.equal(other.maxInvestment,'50000','alte opțiuni nu ating plafonul');
- assert.equal(setMaxInvestment(f,'').includeUnknown,false,'golirea plafonului resetează opțiunea');
+ assert.ok(!('maxInvestment' in defaultDiscoverFilters('investor')),'fără plafon în Descoperă');
+ const f=toggleLooking(defaultDiscoverFilters('investor'),'investitie');assert.deepEqual(f.looking,['investitie']);assert.deepEqual(toggleLooking(f,'investitie').looking,[]);
  const c=setCity({...defaultDiscoverFilters('creator'),includeRemote:false},'');assert.equal(c.includeRemote,true,'golirea orașului resetează Remote');
- assert.ok(discoverFiltersProblem({...f,maxInvestment:'1,234'}));assert.equal(discoverFiltersProblem({...f,maxInvestment:''}),null);
 });
 
-test('discover projects: arguments — cap only for investors with „Investiție”; unknown only with a cap; 0 stays 0',()=>{
+test('discover projects: arguments — no cap is sent from Descoperă; looking order fixed',()=>{
  const inv=defaultDiscoverFilters('investor');
- assert.deepEqual(discoverArgs('investor',inv,null,13),{p_search:null,p_looking_for:['investitie'],p_industry:null,p_stage:null,p_city:null,p_include_remote:true,p_max_investment:null,p_include_unknown_investment:false,p_sought_skill:null,p_sought_role:null,p_match_me:false,p_after_published_at:null,p_after_id:null,p_limit:13});
- assert.equal(discoverArgs('investor',{...inv,maxInvestment:'50000,5',includeUnknown:true},null,13).p_max_investment,'50000.5');
- assert.equal(discoverArgs('investor',{...inv,maxInvestment:'50000',includeUnknown:true},null,13).p_include_unknown_investment,true);
- assert.equal(discoverArgs('investor',{...inv,maxInvestment:'',includeUnknown:true},null,13).p_include_unknown_investment,false,'fără plafon, opțiunea nu se trimite');
- assert.equal(discoverArgs('investor',{...inv,maxInvestment:'0'},null,13).p_max_investment,'0','0 rămâne 0');
- assert.equal(discoverArgs('investor',{...inv,looking:[],maxInvestment:'500'},null,13).p_max_investment,null,'fără „Investiție”, plafonul nu se aplică');
- assert.equal(discoverArgs('creator',{...defaultDiscoverFilters('creator'),looking:['investitie'],maxInvestment:'500'},null,13).p_max_investment,null,'Creator: fără plafon');
+ assert.deepEqual(discoverArgs('investor',inv,null,13),{p_search:null,p_looking_for:null,p_industry:null,p_stage:null,p_city:null,p_include_remote:true,p_max_investment:null,p_include_unknown_investment:false,p_sought_skill:null,p_sought_role:null,p_match_me:false,p_after_published_at:null,p_after_id:null,p_limit:13});
+ assert.equal(discoverArgs('investor',{...inv,looking:['investitie']},null,13).p_max_investment,null,'plafonul nu se mai trimite');
  assert.equal(discoverArgs('creator',{...defaultDiscoverFilters('creator'),industry:'Inexistentă',stage:'MVP'},null,13).p_industry,null);
  assert.equal(discoverArgs('creator',{...defaultDiscoverFilters('creator'),stage:'MVP'},null,13).p_stage,null);
  assert.deepEqual(discoverArgs('creator',{...defaultDiscoverFilters('creator'),looking:['investitie','colegi']},null,13).p_looking_for,['colegi','investitie']);
@@ -607,10 +601,9 @@ test('discover projects: creator-only sought filters and match; active filter co
  assert.equal(i.p_match_me,false);assert.equal(i.p_sought_skill,null);assert.equal(i.p_sought_role,null);
  assert.equal(discoverArgs('creator',{...c,soughtRole:'admin' as never},null,13).p_sought_role,null);
  assert.equal(activeFilterCount('creator',c),0);
- assert.equal(activeFilterCount('investor',defaultDiscoverFilters('investor')),0,'„Investiție” preselectat nu se numără');
- assert.equal(activeFilterCount('investor',{...defaultDiscoverFilters('investor'),looking:[]}),1);
+ assert.equal(activeFilterCount('investor',defaultDiscoverFilters('investor')),0);
+ assert.equal(activeFilterCount('investor',{...defaultDiscoverFilters('investor'),looking:['investitie']}),1);
  assert.equal(activeFilterCount('creator',{...c,matchMe:true,soughtSkill:'x',soughtRole:'cofondator',city:'Cluj',includeRemote:false}),5);
- assert.equal(activeFilterCount('creator',{...c,maxInvestment:'5'}),0,'plafonul nu există pentru Creator');
 });
 
 test('discover projects api: sought arrays mapped from the public copies only',async()=>{
@@ -626,8 +619,8 @@ test('discover projects api: sought arrays mapped from the public copies only',a
 // ---------------------------------------------------------------------------
 import {photoPath,createCollabApi,pairState,pendingAsMember,incomingPending,collabErrorMessage,messageProblem,statusText,contactText,endedText,MESSAGE_MAX,type CollabRequest,type CollabMatch} from '../src/real/collab.ts';
 
-const creq=(x:Partial<CollabRequest>={}):CollabRequest=>({id:'r',project_id:'p1',project_title:'Atelier',project_available:true,kind:'solicitare',incoming:false,other_id:'o',other_name:'Olga',other_avatar_path:null,message:'',status:'in_asteptare',close_reason:null,created_at:'2026-12-10T10:00:00Z',responded_at:null,retry_after:null,...x});
-const cmatch=(x:Partial<CollabMatch>={}):CollabMatch=>({id:'m',project_id:'p1',project_title:'Atelier',project_available:true,is_owner:false,other_id:'o',other_name:'Olga',other_avatar_path:null,via:'acceptare',first_matched_at:'2026-12-10T10:00:00Z',matched_at:'2026-12-10T10:00:00Z',ended_at:null,ended_by_me:null,retry_after:null,other_email:null,other_link:null,...x});
+const creq=(x:Partial<CollabRequest>={}):CollabRequest=>({id:'r',domain:'colaborare',is_owner:false,project_id:'p1',project_title:'Atelier',project_available:true,kind:'solicitare',incoming:false,other_id:'o',other_name:'Olga',other_avatar_path:null,message:'',status:'in_asteptare',close_reason:null,created_at:'2026-12-10T10:00:00Z',responded_at:null,retry_after:null,...x});
+const cmatch=(x:Partial<CollabMatch>={}):CollabMatch=>({id:'m',domain:'colaborare',project_id:'p1',project_title:'Atelier',project_available:true,is_owner:false,other_id:'o',other_name:'Olga',other_avatar_path:null,via:'acceptare',first_matched_at:'2026-12-10T10:00:00Z',matched_at:'2026-12-10T10:00:00Z',ended_at:null,ended_by_me:null,retry_after:null,other_email:null,other_link:null,...x});
 const NOW=Date.parse('2026-12-15T12:00:00Z');
 
 test('collab api: calls the database functions with the expected arguments',async()=>{
@@ -708,7 +701,7 @@ test('collab migration: rules are enforced in the database, not only in the app'
 test('collab api: photos are signed in one call, only for the person\'s own folder; failures keep initials',async()=>{
  const asked:string[][]=[];
  const mk=(fail=false)=>({
-  rpc:async(fn:string)=>({data:fn==='my_collab_requests'?[creq({other_id:'u1',other_avatar_path:'u1/avatar.jpg'}),creq({id:'r2',other_id:'u2',other_avatar_path:'u1/avatar.jpg'})]:[cmatch({other_id:'u1',other_avatar_path:'u1/avatar.jpg'})],error:null}),
+  rpc:async(fn:string)=>({data:fn.startsWith('my_invest')?[]:fn==='my_collab_requests'?[creq({other_id:'u1',other_avatar_path:'u1/avatar.jpg'}),creq({id:'r2',other_id:'u2',other_avatar_path:'u1/avatar.jpg'})]:[cmatch({other_id:'u1',other_avatar_path:'u1/avatar.jpg'})],error:null}),
   storage:{from:()=>({createSignedUrls:async(paths:string[])=>{asked.push(paths);if(fail)throw new Error('x');return {data:paths.map(p=>({path:p,signedUrl:'https://signed/'+p,error:null}))}}})}
  });
  const d=await createCollabApi(mk() as never).load();
@@ -717,4 +710,181 @@ test('collab api: photos are signed in one call, only for the person\'s own fold
  assert.equal(d.requests[1].other_avatar_url,undefined,'fotografia din folderul altcuiva nu este folosită');
  assert.equal(d.matches[0].other_avatar_url,'https://signed/u1/avatar.jpg');
  const f=await createCollabApi(mk(true) as never).load();assert.equal(f.requests[0].other_avatar_url,undefined);
+});
+
+// ---------------------------------------------------------------------------
+// Etapa 8 · Oferta pentru investitori
+// ---------------------------------------------------------------------------
+import {emptyOfferForm,parseOffer,formFromOffer,offerFormatProblems,offerMissing,offerPayload,offerLines,offerSummary,investorsText,showsTermsNegotiable,OFFER_TYPES} from '../src/real/offer.ts';
+
+test('offer: types in fixed order; only the chosen variants are sent; texts trimmed',()=>{
+ assert.deepEqual(OFFER_TYPES.map(([id])=>id),['participatie','profit','rambursare','negociabil','alta']);
+ const f={...emptyOfferForm(),types:['rambursare','participatie'] as never,equity_pct:'12,5',profit_pct:'30',profit_months:'12',interest_pct:'0',loan_months:'36',other_text:'nu se trimite',purpose:'  Utilaje  ',multiple_investors:false,min_contribution:'500',terms_negotiable:true};
+ assert.deepEqual(offerPayload(f),{types:['participatie','rambursare'],equity_pct:'12.5',profit_pct:null,profit_months:null,interest_pct:'0',loan_months:'36',other_text:'',purpose:'Utilaje',multiple_investors:false,min_contribution:null,terms_negotiable:true});
+ assert.equal(offerPayload({...f,types:['participatie','negociabil'] as never}).terms_negotiable,false,'cu „Negociabil” ales, bifa separată nu se trimite');
+ assert.equal(showsTermsNegotiable(['negociabil']),false);assert.equal(showsTermsNegotiable(['alta']),true);assert.equal(showsTermsNegotiable([]),false);
+});
+
+test('offer: required fields for publishing match the database rule',()=>{
+ assert.deepEqual(offerMissing(emptyOfferForm(),null),['ce oferi investitorilor (cel puțin o variantă)']);
+ const base={...emptyOfferForm(),purpose:'Utilaje'};
+ assert.deepEqual(offerMissing({...base,types:['negociabil']},null),[]);
+ assert.deepEqual(offerMissing({...base,types:['negociabil'],purpose:'  '},null),['destinația investiției']);
+ assert.deepEqual(offerMissing({...base,types:['participatie']},null),['procentul de participație']);
+ assert.deepEqual(offerMissing({...base,types:['profit'],profit_pct:'10'},null),['procentul din profit și perioada']);
+ assert.deepEqual(offerMissing({...base,types:['rambursare'],interest_pct:'0',loan_months:'12'},null),[],'dobânda 0 este o valoare');
+ assert.deepEqual(offerMissing({...base,types:['alta']},null),['descrierea celeilalte forme de colaborare']);
+ assert.deepEqual(offerMissing({...base,types:['negociabil'],multiple_investors:true,min_contribution:'6000'},5000),['o contribuție minimă cel mult egală cu investiția căutată']);
+ assert.deepEqual(offerMissing({...base,types:['negociabil'],multiple_investors:true,min_contribution:'6000'},null),[],'fără sumă estimată nu se compară');
+});
+
+test('offer: format problems (percent, months, amount, lengths)',()=>{
+ const base={...emptyOfferForm(),purpose:'x'};
+ assert.equal(offerFormatProblems({...base,types:['participatie'],equity_pct:'0'}).length,1,'participația > 0');
+ assert.equal(offerFormatProblems({...base,types:['participatie'],equity_pct:'100,5'}).length,1,'≤ 100');
+ assert.equal(offerFormatProblems({...base,types:['participatie'],equity_pct:'1,234'}).length,1,'două zecimale');
+ assert.equal(offerFormatProblems({...base,types:['rambursare'],interest_pct:'0',loan_months:'241'}).length,1,'perioada ≤ 240');
+ assert.equal(offerFormatProblems({...base,types:['profit'],profit_pct:'5',profit_months:'1,5'}).length,1,'luni întregi');
+ assert.equal(offerFormatProblems({...base,types:['participatie'],equity_pct:'abc'}).length,1);
+ assert.equal(offerFormatProblems({...base,types:[],equity_pct:'abc'}).length,0,'variantele nealese nu se verifică');
+ assert.equal(offerFormatProblems({...base,multiple_investors:true,min_contribution:'0'}).length,1,'contribuția minimă > 0');
+ assert.equal(offerFormatProblems({...base,purpose:'x'.repeat(501)}).length,1);
+ assert.equal(offerFormatProblems({...base,types:['alta'],other_text:'x'.repeat(301)}).length,1);
+});
+
+test('offer: parsing ignores unknown fields; display shows only what the creator wrote',()=>{
+ const o=parseOffer({types:['alta','participatie','hack'],equity_pct:'10.50',profit_pct:null,profit_months:null,interest_pct:null,loan_months:null,other_text:'Mentorat',purpose:'Utilaje',multiple_investors:true,min_contribution:'5000',terms_negotiable:true,budget:9})!;
+ assert.deepEqual(o.types,['participatie','alta']);assert.ok(!('budget' in o));
+ assert.deepEqual(offerLines(o),['Participație în companie: 10,5%','Altă formă de colaborare: Mentorat']);
+ assert.equal(offerSummary(o),'Participație 10,5% · Altă formă · condiții negociabile');
+ assert.equal(offerSummary(null),'Oferta nu este precizată încă');
+ assert.match(investorsText(o),/Acceptă mai mulți investitori · contribuție minimă 5.000 EUR/);
+ assert.equal(investorsText({...o,multiple_investors:false}),'Caută un singur investitor');
+ assert.equal(formFromOffer(o).equity_pct,'10,5');assert.equal(formFromOffer(null).types.length,0);
+ const r=parseOffer({types:['profit','rambursare'],profit_pct:15,profit_months:1,interest_pct:8,loan_months:36,purpose:'x'})!;
+ assert.deepEqual(offerLines(r),['Procent din profit: 15%, timp de 1 lună','Rambursare cu dobândă: 8% pe an, în 36 luni']);
+ assert.equal(parseOffer(null),null);assert.equal(parseOffer('x'),null);
+});
+
+test('projects: offer is part of the form, sent only when the project seeks investment',()=>{
+ const offer={...emptyOfferForm(),types:['negociabil'] as never,purpose:'Utilaje'};
+ const f=pform({title:'T',looking_for:['investitie'],offer});
+ assert.deepEqual(savePayload(f).pub.offer,offerPayload(offer));
+ assert.ok(!('offer' in savePayload(pform({looking_for:['colegi'],offer})).pub),'fără Investiție, oferta salvată se păstrează (nu se trimite)');
+ assert.ok(formatProblems(pform({looking_for:['investitie'],offer:{...offer,types:['participatie'],equity_pct:'200'}})).some(p=>p.step===5));
+ assert.equal(formatProblems(pform({looking_for:['colegi'],offer:{...offer,types:['participatie'],equity_pct:'200'}})).length,0,'oferta nu se verifică fără Investiție');
+ assert.equal(projectErrorMessage('PT428'),'Completează oferta pentru investitori (pasul 6): proiectul caută investiție.');
+});
+
+test('offer migration: rules enforced in the database (publish rule, RLS, private budget)',()=>{
+ const m=readFileSync(new URL('../supabase/migrations/20261229000000_investor_connections.sql',import.meta.url),'utf8');
+ for(const t of ['create table if not exists public.project_offers','alter table public.project_offers enable row level security','constraint trigger projects_offer_required','deferrable initially deferred',"errcode = 'PT428'",
+  'open_to_proposals boolean not null default false','create table if not exists public.invest_requests','create table if not exists public.invest_matches','invest_requests_one_pending','create table if not exists public.saved_projects',
+  'create or replace function public.platform_stats()','revoke all on function public.send_invest_request','security invoker'])assert.ok(m.includes(t),t);
+ assert.ok(!/investor_min_budget|investor_max_budget/.test(m.slice(m.indexOf('function public.discover_investors'),m.indexOf('function public.platform_stats'))),'bugetul nu apare în lista Investitorilor');
+});
+
+// ---------------------------------------------------------------------------
+// Etapa 8 · API investitori și cereri pe domenii
+// ---------------------------------------------------------------------------
+import {createInvestApi,defaultOppFilters,oppArgs,oppFilterCount,oppFiltersProblem,setAmounts,toggleOfferType,investorArgs,investMissing,OPP_PAGE} from '../src/real/invest.ts';
+import {viewFor,pendingProposals,interestedInvestors,kindLabel} from '../src/real/collab.ts';
+
+test('opportunities: filters, arguments and counts',()=>{
+ const d=defaultOppFilters();
+ assert.deepEqual(oppArgs(d,null,13),{p_search:null,p_industry:null,p_stage:null,p_city:null,p_include_remote:true,p_min_amount:null,p_max_amount:null,p_include_unknown:false,p_offer_types:null,p_after_published_at:null,p_after_id:null,p_limit:13});
+ assert.equal(oppFilterCount(d),0);
+ const f={...d,minAmount:'10000',maxAmount:'50000,5',includeUnknown:true,offerTypes:toggleOfferType(toggleOfferType(d,'negociabil'),'participatie').offerTypes};
+ const a=oppArgs(f,{publishedAt:'t',id:'x'},13);
+ assert.equal(a.p_min_amount,'10000');assert.equal(a.p_max_amount,'50000.5');assert.equal(a.p_include_unknown,true);assert.deepEqual(a.p_offer_types,['participatie','negociabil'],'ordine fixă');assert.equal(a.p_after_id,'x');
+ assert.equal(oppFilterCount(f),3);
+ assert.equal(oppArgs({...d,includeUnknown:true},null,13).p_include_unknown,false,'fără sumă, opțiunea nu se trimite');
+ assert.equal(setAmounts({...f},{minAmount:'',maxAmount:''}).includeUnknown,false,'golirea sumelor resetează opțiunea');
+ assert.match(oppFiltersProblem({...d,minAmount:'60000',maxAmount:'50000'})!,/nu poate fi mai mare/);
+ assert.ok(oppFiltersProblem({...d,maxAmount:'1,234'}));assert.equal(oppFiltersProblem(d),null);
+ assert.equal(oppArgs({...d,industry:'Inexistentă',stage:'MVP'},null,13).p_industry,null);
+ assert.deepEqual(investorArgs({search:'  ana ',industry:'',city:' Iași '},null,13),{p_search:'ana',p_industry:null,p_city:'Iași',p_after_created_at:null,p_after_id:null,p_limit:13});
+});
+
+test('invest api: own projects dropped, offer parsed, one signing call; saved, stats, settings',async()=>{
+ const row=(i:number,extra:object={})=>({id:'p'+i,title:'T'+i,summary:'S',industry:'Retail',stage:'idee',city:'',is_remote:true,looking_for:['investitie'],investment_public:1000,published_at:`2026-12-${String(10+i).padStart(2,'0')}T00:00:00Z`,owner_id:'o'+i,owner_name:'O'+i,owner_avatar_path:i<2?`o${i}/avatar.jpg`:'altcineva/avatar.jpg',offer:{types:['negociabil'],purpose:'x'},saved:i===1,investment_amount:5,...extra});
+ const rows=[row(0,{owner_id:'me'}),...Array.from({length:OPP_PAGE+1},(_,i)=>row(i+1))];
+ const calls:{name:string;args?:unknown}[]=[];
+ const client={
+  rpc:(name:string,args?:unknown)=>{calls.push({name,args});
+   if(name==='discover_opportunities')return Promise.resolve({data:rows,error:null});
+   if(name==='my_saved_projects')return Promise.resolve({data:[{project_id:'p1',saved_at:'t',available:true,...row(1)},{project_id:'gone',saved_at:'t',available:false}],error:null});
+   if(name==='platform_stats')return Promise.resolve({data:[{users:6,published_projects:3,creator_matches:1,investor_connections:2}],error:null});
+   return Promise.resolve({data:[],error:null})},
+  storage:{from:()=>({createSignedUrls:(paths:string[])=>{calls.push({name:'sign',args:paths});return Promise.resolve({data:paths.map(p=>({path:p,signedUrl:'u/'+p,error:null})),error:null})}})},
+  from:(t:string)=>({
+   insert:(v:unknown)=>{calls.push({name:'insert:'+t,args:v});return Promise.resolve({error:null})},
+   delete:()=>({eq:(c:string,v:string)=>{calls.push({name:'delete:'+t,args:{c,v}});return Promise.resolve({error:null})}}),
+   select:(cols:string)=>({eq:(_c:string,_v:string)=>({maybeSingle:()=>Promise.resolve({data:{[cols]:true},error:null})})}),
+   update:(v:unknown)=>({eq:(c:string,id:string)=>({select:()=>{calls.push({name:'update:'+t,args:{v,c,id}});return Promise.resolve({data:[{id}],error:null})}})})
+  })
+ };
+ const api=createInvestApi(client as never);
+ const r=await api.opportunities('me',defaultOppFilters(),null);
+ assert.equal((calls[0].args as {p_limit:number}).p_limit,OPP_PAGE+1);
+ assert.ok(!r.projects.some(p=>p.owner_id==='me'));assert.equal(r.projects.length,OPP_PAGE);assert.ok(r.next);
+ assert.ok(r.projects.every(p=>!('investment_amount' in p)),'câmpurile neașteptate nu ajung în card');
+ assert.deepEqual(r.projects[0].offer?.types,['negociabil']);assert.equal(r.projects[0].saved,true);
+ assert.equal(calls.filter(c=>c.name==='sign').length,1);assert.deepEqual(calls.find(c=>c.name==='sign')!.args,['o1/avatar.jpg'],'doar fotografia proprie');
+ const s=await api.saved();assert.equal(s.length,2);assert.equal(s[1].available,false);assert.equal(s[1].card,null,'indisponibil: fără detalii');assert.equal(s[0].card?.title,'T1');
+ await api.save('p9');assert.deepEqual(calls.find(c=>c.name==='insert:saved_projects')!.args,{project_id:'p9'},'user_id implicit în baza de date');
+ await api.unsave('p9');assert.deepEqual(calls.find(c=>c.name==='delete:saved_projects')!.args,{c:'project_id',v:'p9'});
+ assert.deepEqual(await api.stats(),{users:6,published_projects:3,creator_matches:1,investor_connections:2});
+ assert.equal(await api.openToProposals('me'),true);
+ await api.setOpenToProposals('me',false);assert.deepEqual(calls.find(c=>c.name==='update:profiles')!.args,{v:{open_to_proposals:false},c:'id',id:'me'});
+});
+
+test('invest api: missing migration is recognised; settings read tolerates it',async()=>{
+ assert.ok(investMissing({code:'PGRST202'}));assert.ok(investMissing({code:'42703'}));assert.ok(!investMissing({code:'PT429'}));
+ const client={from:()=>({select:()=>({eq:()=>({maybeSingle:()=>Promise.resolve({data:null,error:{code:'42703'}})})})})};
+ assert.equal(await createInvestApi(client as never).openToProposals('me'),null);
+});
+
+test('collab api: investment requests loaded with the collaboration ones; tolerant to the missing migration',async()=>{
+ const calls:{fn:string;args?:unknown}[]=[];
+ const inv={id:'i1',project_id:'p1',project_title:'Atelier',project_available:true,kind:'interes',incoming:true,is_owner:true,other_id:'v',other_name:'Vlad',other_avatar_path:null,message:'',status:'in_asteptare',close_reason:null,created_at:'2026-12-12T00:00:00Z',responded_at:null,retry_after:null};
+ const mk=(missing=false)=>({rpc:async(fn:string,args?:unknown)=>{calls.push({fn,args});
+  if(fn.startsWith('my_invest'))return missing?{data:null,error:{code:'PGRST202'}}:{data:fn==='my_invest_requests'?[inv]:[],error:null};
+  if(fn==='send_invest_request')return {data:[{request_id:'i2',request_status:'acceptata',match_id:'m9'}],error:null};
+  return {data:fn==='my_collab_requests'?[creq({status:'refuzata',responded_at:'2026-12-13T00:00:00Z'})]:[],error:null}},storage:{from:()=>({createSignedUrls:async()=>({data:[],error:null})})}});
+ const d=await createCollabApi(mk() as never).load();
+ assert.deepEqual(d.requests.map(r=>[r.id,r.domain]),[['i1','investitie'],['r','colaborare']],'în așteptare primele');
+ assert.equal(d.investMissing,undefined);
+ const m=await createCollabApi(mk(true) as never).load();assert.equal(m.investMissing,true);assert.equal(m.requests.length,1,'colaborările rămân');
+ const api=createCollabApi(mk() as never);
+ assert.equal((await api.sendInvest('p1',null,'  hei ')).request_status,'acceptata');
+ assert.deepEqual(calls.at(-1),{fn:'send_invest_request',args:{p_project:'p1',p_investor:null,p_message:'hei'}});
+ await api.respond('i1',false,'investitie');assert.equal(calls.at(-1)!.fn,'respond_invest_request');
+ await api.withdraw('i1','investitie');assert.equal(calls.at(-1)!.fn,'withdraw_invest_request');
+ await api.end('m9','investitie');assert.equal(calls.at(-1)!.fn,'end_invest_match');
+ await api.end('m9');assert.equal(calls.at(-1)!.fn,'end_collab_match','implicit: colaborare');
+});
+
+test('collab: each mode sees its own requests; counts for E7 and the settings warning',()=>{
+ const ir=(x:Partial<CollabRequest>)=>creq({domain:'investitie',kind:'interes',...x});
+ const d={requests:[
+  creq({id:'c1',incoming:true}),                                    // colaborare: proprietar
+  ir({id:'i1',incoming:true,is_owner:true}),                         // interes primit pentru proiectul meu
+  ir({id:'i2',kind:'propunere',incoming:true,is_owner:false}),       // propunere primită ca investitor
+  ir({id:'i3',incoming:false,is_owner:false,project_id:'p2'})        // interes trimis ca investitor
+ ],matches:[cmatch({id:'m1',domain:'investitie',is_owner:false})]};
+ assert.deepEqual(viewFor(d,'creator')!.requests.map(r=>r.id),['c1','i1']);
+ assert.deepEqual(viewFor(d,'investor')!.requests.map(r=>r.id),['i2','i3']);
+ assert.deepEqual(viewFor(d,'investor')!.matches.map(m=>m.id),['m1']);assert.equal(viewFor(d,'creator')!.matches.length,0);
+ assert.equal(incomingPending(viewFor(d,'investor')).length,1,'insigna Investitorului: doar propunerile primite');
+ assert.equal(pendingProposals(d),1);assert.equal(pendingAsMember(d),0,'investițiile nu se numără la „Vreau să mă alătur”');
+ assert.equal(interestedInvestors(d,'p1'),1);assert.equal(interestedInvestors(d,'p2'),0,'interesul trimis de mine nu se numără');
+ assert.equal(pairState(d,'p1','o',NOW,'investitie').kind,'match','Match-ul de investiție are prioritate');
+ assert.equal(pairState(d,'p2','o',NOW,'investitie').kind,'sent');
+ assert.equal(pairState({requests:[ir({incoming:true,is_owner:true})],matches:[]},'p1','o',NOW).kind,'none','domeniul colaborare nu vede investițiile');
+ assert.equal(kindLabel({kind:'interes',incoming:true}),'Investitor interesat');assert.equal(kindLabel({kind:'propunere',incoming:false}),'Propunere trimisă');
+ assert.equal(statusText(ir({status:'inchisa',close_reason:'persoana_indisponibila'})),'Închisă automat: investitorul nu mai acceptă propuneri');
+ assert.equal(statusText(ir({status:'inchisa',close_reason:'proiect_indisponibil'})),'Închisă automat: proiectul nu mai caută investiție');
+ assert.match(collabErrorMessage({code:'PGRST202'},'investitie'),/20261229000000_investor_connections/);
+ assert.match(collabErrorMessage({code:'PT404'},'investitie'),/nu mai caută investiție/);
 });

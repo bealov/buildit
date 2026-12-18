@@ -13,7 +13,7 @@ import {MESSAGE_MAX,activeMatches,cleanMessage,collabErrorMessage,contactText,da
 export type CollabTab='received'|'sent'|'matches';
 /** Starea cererilor păstrată în aplicație (încărcată o dată, reîmprospătată după fiecare acțiune). */
 export type CollabState={data:CollabData|null;status:'idle'|'loading'|'ready'|'error';error?:string};
-export type MatchNotice={project:string;other:string};
+export type MatchNotice={project:string;other:string;domain?:'colaborare'|'investitie'};
 type Ctx={api:CollabApi;refresh:()=>Promise<void>;notify:(t:string)=>void;onMatch:(m:MatchNotice)=>void};
 
 /** Tratează rezultatul unei trimiteri: cerere nouă, Match reciproc sau Match deja existent. */
@@ -26,48 +26,52 @@ export function sendOutcome(r:SendResult,kind:'invitatie'|'solicitare',other:str
 // ---------------------------------------------------------------------------
 // Fila „Cereri”: Primite · Trimise · Match-uri
 // ---------------------------------------------------------------------------
-export function RequestsView({state,tab,setTab,ctx,nav,switcher}:{state:CollabState;tab:CollabTab;setTab:(t:CollabTab)=>void;ctx:Ctx;nav:(r:string)=>void;switcher?:ReactNode}){
+/** mode: Creator vede colaborările și investițiile în proiectele proprii; Investitor vede doar investițiile (vezi viewFor). */
+export function RequestsView({state,tab,setTab,ctx,nav,switcher,mode='creator'}:{state:CollabState;tab:CollabTab;setTab:(t:CollabTab)=>void;ctx:Ctx;nav:(r:string)=>void;switcher?:ReactNode;mode?:'creator'|'investor'}){
  const [busy,setBusy]=useState(''),[error,setError]=useState('');
  const [confirm,setConfirm]=useState<null|{kind:'refuse';r:CollabRequest}|{kind:'end';m:CollabMatch}>(null);
  const d=state.data;
  const incoming=incomingPending(d),outgoing=outgoingPending(d),active=activeMatches(d),past=pastMatches(d);
  const historyIn=(d?.requests??[]).filter(r=>r.incoming&&r.status!=='in_asteptare'&&r.status!=='retrasa'); // retrasele: doar expeditorul (și în baza de date)
  const historyOut=(d?.requests??[]).filter(r=>!r.incoming&&r.status!=='in_asteptare');
- const run=async(id:string,fn:()=>Promise<void>)=>{if(busy)return;setBusy(id);setError('');try{await fn()}catch(e){setError(collabErrorMessage(e));if(errorCode(e)==='PT409')await ctx.refresh()}finally{setBusy('');setConfirm(null)}};
- const accept=(r:CollabRequest)=>run(r.id,async()=>{const res=await ctx.api.respond(r.id,true);await ctx.refresh();if(res.request_status==='acceptata')ctx.onMatch({project:r.project_title,other:r.other_name})});
- const refuse=(r:CollabRequest)=>run(r.id,async()=>{await ctx.api.respond(r.id,false);await ctx.refresh();ctx.notify('Cererea a fost refuzată.')});
- const withdraw=(r:CollabRequest)=>run(r.id,async()=>{await ctx.api.withdraw(r.id);await ctx.refresh();ctx.notify('Cererea a fost retrasă.')});
- const end=(m:CollabMatch)=>run(m.id,async()=>{await ctx.api.end(m.id);await ctx.refresh();ctx.notify('Conexiunea a fost încheiată.')});
+ const investor=mode==='investor',mixed=!investor&&(!!d?.requests.some(r=>r.domain==='investitie')||!!d?.matches.some(m=>m.domain==='investitie'));
+ const run=async(id:string,domain:CollabRequest['domain'],fn:()=>Promise<void>)=>{if(busy)return;setBusy(id);setError('');try{await fn()}catch(e){setError(collabErrorMessage(e,domain));if(errorCode(e)==='PT409')await ctx.refresh()}finally{setBusy('');setConfirm(null)}};
+ const accept=(r:CollabRequest)=>run(r.id,r.domain,async()=>{const res=await ctx.api.respond(r.id,true,r.domain);await ctx.refresh();if(res.request_status==='acceptata')ctx.onMatch({project:r.project_title,other:r.other_name,domain:r.domain})});
+ const refuse=(r:CollabRequest)=>run(r.id,r.domain,async()=>{await ctx.api.respond(r.id,false,r.domain);await ctx.refresh();ctx.notify('Cererea a fost refuzată.')});
+ const withdraw=(r:CollabRequest)=>run(r.id,r.domain,async()=>{await ctx.api.withdraw(r.id,r.domain);await ctx.refresh();ctx.notify('Cererea a fost retrasă.')});
+ const end=(m:CollabMatch)=>run(m.id,m.domain,async()=>{await ctx.api.end(m.id,m.domain);await ctx.refresh();ctx.notify('Conexiunea a fost încheiată.')});
  const tabs:[CollabTab,string][]=[['received',`Primite${incoming.length?` (${incoming.length})`:''}`],['sent','Trimise'],['matches',`Match-uri${active.length?` (${active.length})`:''}`]];
 
  let body:ReactNode;
  if(state.status==='error'&&!d)body=<Empty>{state.error??'Cererile nu au putut fi încărcate.'}<Button onClick={()=>void ctx.refresh()}>Încearcă din nou</Button></Empty>;
  else if(!d)body=<Empty>Se încarcă cererile…</Empty>;
  else if(tab==='received')body=<>
-  {incoming.length?incoming.map(r=><RequestCard key={r.id} r={r} nav={nav}>
+  {incoming.length?incoming.map(r=><RequestCard key={r.id} r={r} nav={nav} showDomain={mixed}>
    <div className="actions"><Button onClick={()=>void accept(r)} disabled={!!busy}><Check size={16}/> Acceptă</Button><Button secondary onClick={()=>setConfirm({kind:'refuse',r})} disabled={!!busy}>Refuză</Button></div>
-  </RequestCard>):<Empty>Nu ai cereri primite în așteptare. Invitațiile în proiecte și solicitările de alăturare la proiectele tale apar aici.</Empty>}
-  <History list={historyIn} nav={nav}/>
+  </RequestCard>):<Empty>{investor?'Nu ai propuneri primite în așteptare. Propunerile creatorilor apar aici dacă activezi în Setări „Accept propuneri de la Creatori”.':'Nu ai cereri primite în așteptare. Invitațiile în proiecte, solicitările de alăturare și interesul investitorilor pentru proiectele tale apar aici.'}</Empty>}
+  <History list={historyIn} nav={nav} showDomain={mixed}/>
  </>;
  else if(tab==='sent')body=<>
-  {outgoing.length?outgoing.map(r=><RequestCard key={r.id} r={r} nav={nav}>
+  {outgoing.length?outgoing.map(r=><RequestCard key={r.id} r={r} nav={nav} showDomain={mixed}>
    <div className="actions"><Button secondary onClick={()=>void withdraw(r)} disabled={!!busy}>Retrage cererea</Button></div>
-  </RequestCard>):<Empty>Nu ai cereri trimise în așteptare. Poți invita o persoană din profilul ei sau poți cere să te alături din pagina unui proiect.</Empty>}
-  <History list={historyOut} nav={nav}/>
+  </RequestCard>):<Empty>{investor?'Nu ai cereri trimise în așteptare. Îți poți arăta interesul din Oportunități sau din pagina unui proiect.':'Nu ai cereri trimise în așteptare. Poți invita o persoană din profilul ei, poți cere să te alături din pagina unui proiect sau poți propune un proiect unui investitor.'}</Empty>}
+  <History list={historyOut} nav={nav} showDomain={mixed}/>
  </>;
  else body=<>
-  {active.length?active.map(m=><MatchCard key={m.id} m={m} nav={nav}><button className="text-button danger" onClick={()=>setConfirm({kind:'end',m})} disabled={!!busy}>Încheie conexiunea</button></MatchCard>)
+  {active.length?active.map(m=><MatchCard key={m.id} m={m} nav={nav} showDomain={mixed}><button className="text-button danger" onClick={()=>setConfirm({kind:'end',m})} disabled={!!busy}>Încheie conexiunea</button></MatchCard>)
    :<Empty>Nu ai încă niciun Match. Un Match apare când o cerere este acceptată sau când amândoi v-ați arătat interesul pentru același proiect.</Empty>}
+  {(investor||mixed)&&<p className="caption">Match-urile cu investitori înseamnă intenția reciprocă de a începe o discuție. Nu reprezintă investiții și nu creează obligații.</p>}
   <p className="caption">Datele tale de contact apar doar persoanelor cu care ai un Match activ și doar dacă le activezi în Setări → „Vizibilitate după Match”. Datele financiare private și linkurile spre plan rămân vizibile doar proprietarului proiectului.</p>
-  {past.length>0&&<><h3 className="history-title">Conexiuni încheiate</h3>{past.map(m=><MatchCard key={m.id} m={m} nav={nav}/>)}</>}
+  {past.length>0&&<><h3 className="history-title">Conexiuni încheiate</h3>{past.map(m=><MatchCard key={m.id} m={m} nav={nav} showDomain={mixed}/>)}</>}
  </>;
 
- return <section className="requests" aria-label="Cereri de colaborare">
+ return <section className="requests" aria-label={investor?'Cereri de investiție':'Cereri'}>
   {switcher}
   <div className="segmented request-tabs" role="tablist" aria-label="Cereri">{tabs.map(([id,label])=><button key={id} role="tab" aria-selected={tab===id} className={tab===id?'active':''} onClick={()=>{setTab(id);setError('')}}>{label}</button>)}</div>
   <div className="list-refresh"><RefreshButton onClick={()=>void ctx.refresh()}/></div>
   {error&&<p className="error" role="alert">{error}</p>}
   {state.status==='error'&&d&&<p className="error" role="alert">{state.error}</p>}
+  {investor&&d?.investMissing&&<p className="notice" role="note">{collabErrorMessage({code:'PGRST202'},'investitie')}</p>}
   {body}
   {confirm?.kind==='refuse'&&<Modal title="Refuzi cererea?" onClose={()=>setConfirm(null)}><p>{confirm.r.other_name} nu va mai putea trimite aceeași cerere pentru «{confirm.r.project_title}» timp de 30 de zile. Tu poți trimite oricând o cerere în celălalt sens.</p><Button onClick={()=>void refuse(confirm.r)} disabled={!!busy}>Refuză cererea</Button><Button secondary onClick={()=>setConfirm(null)}>Anulează</Button></Modal>}
   {confirm?.kind==='end'&&<Modal title="Închei conexiunea?" onClose={()=>setConfirm(null)}><p>Conexiunea cu {confirm.m.other_name} pentru «{confirm.m.project_title}» se încheie pentru amândoi. Datele de contact nu vor mai fi afișate niciunuia dintre voi.</p><p className="caption">{confirm.m.other_name} va putea trimite o cerere nouă pentru acest proiect după 30 de zile. Tu poți trimite oricând.</p><Button onClick={()=>void end(confirm.m)} disabled={!!busy}>Încheie conexiunea</Button><Button secondary onClick={()=>setConfirm(null)}>Anulează</Button></Modal>}
@@ -81,9 +85,11 @@ function ProjectLink({id,title,available,nav}:{id:string|null;title:string;avail
  return available&&id?<button className="text-button" onClick={()=>nav('project/'+id)}>«{title}»</button>:<span>«{title}»{!available&&<small> · indisponibil</small>}</span>;
 }
 
-function RequestCard({r,nav,children}:{r:CollabRequest;nav:(r:string)=>void;children?:ReactNode}){
+const DomainTag=({show,domain}:{show?:boolean;domain:CollabRequest['domain']})=>show?<span className={'tag domain-tag'+(domain==='investitie'?' invest':'')}>{domain==='investitie'?'Investiție':'Colaborare'}</span>:null;
+
+function RequestCard({r,nav,children,showDomain}:{r:CollabRequest;nav:(r:string)=>void;children?:ReactNode;showDomain?:boolean}){
  return <article className="panel request-card">
-  <div className="request-head"><Person id={r.other_id} name={r.other_name} photo={r.other_avatar_url} nav={nav}/><span className={'tag'+(r.status==='in_asteptare'?' intent':'')}>{kindLabel(r)}</span></div>
+  <div className="request-head"><Person id={r.other_id} name={r.other_name} photo={r.other_avatar_url} nav={nav}/><span className="request-tags"><DomainTag show={showDomain} domain={r.domain}/><span className={'tag'+(r.status==='in_asteptare'?' intent':'')}>{kindLabel(r)}</span></span></div>
   <p className="caption">Proiect: <ProjectLink id={r.project_id} title={r.project_title} available={r.project_available} nav={nav}/> · {dateText(r.created_at)}</p>
   {r.message&&<blockquote className="request-message">{r.message}</blockquote>}
   {r.status!=='in_asteptare'&&<p className="caption">{statusText(r)}</p>}
@@ -91,16 +97,16 @@ function RequestCard({r,nav,children}:{r:CollabRequest;nav:(r:string)=>void;chil
  </article>;
 }
 
-function History({list,nav}:{list:CollabRequest[];nav:(r:string)=>void}){
+function History({list,nav,showDomain}:{list:CollabRequest[];nav:(r:string)=>void;showDomain?:boolean}){
  if(!list.length)return null;
- return <><h3 className="history-title">Ultimele 30 de zile</h3>{list.map(r=><RequestCard key={r.id} r={r} nav={nav}/>)}</>;
+ return <><h3 className="history-title">Ultimele 30 de zile</h3>{list.map(r=><RequestCard key={r.id} r={r} nav={nav} showDomain={showDomain}/>)}</>;
 }
 
-function MatchCard({m,nav,children}:{m:CollabMatch;nav:(r:string)=>void;children?:ReactNode}){
+function MatchCard({m,nav,children,showDomain}:{m:CollabMatch;nav:(r:string)=>void;children?:ReactNode;showDomain?:boolean}){
  const note=contactText(m);
  return <article className={'panel request-card match-card'+(m.ended_at?' ended':'')}>
-  <div className="request-head"><Person id={m.other_id} name={m.other_name} photo={m.other_avatar_url} nav={nav}/><span className={'tag'+(m.ended_at?'':' green')}>{m.ended_at?'Încheiat':'Match activ'}</span></div>
-  <p className="caption">Proiect: <ProjectLink id={m.project_id} title={m.project_title} available={m.project_available} nav={nav}/> · {m.is_owner?'proiectul tău':'te alături'} · din {dateText(m.matched_at)}</p>
+  <div className="request-head"><Person id={m.other_id} name={m.other_name} photo={m.other_avatar_url} nav={nav}/><span className="request-tags"><DomainTag show={showDomain} domain={m.domain}/><span className={'tag'+(m.ended_at?'':' green')}>{m.ended_at?'Încheiat':'Match activ'}</span></span></div>
+  <p className="caption">Proiect: <ProjectLink id={m.project_id} title={m.project_title} available={m.project_available} nav={nav}/> · {m.domain==='investitie'?(m.is_owner?'proiectul tău · investitor':'tu ești investitorul'):(m.is_owner?'proiectul tău':'te alături')} · din {dateText(m.matched_at)}</p>
   {!m.ended_at&&(m.other_email||m.other_link)&&<ul className="contact-list">
    {m.other_email&&<li><Mail size={14}/> <a href={'mailto:'+m.other_email}>{m.other_email}</a></li>}
    {m.other_link&&<li><Link2 size={14}/> <a href={m.other_link} target="_blank" rel="noopener noreferrer">{m.other_link}</a></li>}
@@ -115,7 +121,9 @@ function MatchCard({m,nav,children}:{m:CollabMatch;nav:(r:string)=>void;children
 // Confirmarea vizuală a unui Match
 // ---------------------------------------------------------------------------
 export function MatchModal({notice,close,open}:{notice:MatchNotice;close:()=>void;open:()=>void}){
- return <Modal title="Match realizat!" onClose={close}><div className="match-celebration"><Heart size={34}/><p>Tu și <strong>{notice.other}</strong> vreți să colaborați la «{notice.project}».</p></div>
+ const invest=notice.domain==='investitie';
+ return <Modal title="Match realizat!" onClose={close}><div className="match-celebration"><Heart size={34}/><p>{invest?<>Tu și <strong>{notice.other}</strong> vreți să discutați despre o investiție în «{notice.project}».</>:<>Tu și <strong>{notice.other}</strong> vreți să colaborați la «{notice.project}».</>}</p></div>
+  {invest&&<p className="notice">Match-ul nu reprezintă o investiție și nu creează obligații. Condițiile se discută direct între voi.</p>}
   <p className="caption">Datele de contact apar doar dacă fiecare dintre voi a ales să le afișeze după Match (Setări → „Vizibilitate după Match”).</p>
   <Button onClick={open}>Vezi Match-urile</Button><Button secondary onClick={close}>Închide</Button></Modal>;
 }
@@ -227,9 +235,10 @@ function JoinDialog({project,owner,ctx,close,needsEnable}:{project:PublicProject
 /** Proiectul propriu: sumarul cererilor primite și al Match-urilor. */
 export function OwnProjectRequests({project,data,nav}:{project:PublicProject;data:CollabData|null;nav:(r:string)=>void}){
  if(!data)return null;
- const pending=incomingPending(data).filter(r=>r.project_id===project.id).length;
- const sent=outgoingPending(data).filter(r=>r.project_id===project.id).length;
- const matches=activeMatches(data).filter(m=>m.project_id===project.id).length;
+ // Doar colaborările; interesul investitorilor are propriul sumar (OwnInvestInterest).
+ const pending=incomingPending(data).filter(r=>r.domain==='colaborare'&&r.project_id===project.id).length;
+ const sent=outgoingPending(data).filter(r=>r.domain==='colaborare'&&r.project_id===project.id).length;
+ const matches=activeMatches(data).filter(m=>m.domain==='colaborare'&&m.project_id===project.id).length;
  if(!pending&&!sent&&!matches)return null;
  const parts=[pending&&`${pending} ${pending===1?'cerere primită':'cereri primite'} în așteptare`,sent&&`${sent} ${sent===1?'invitație trimisă':'invitații trimise'}`,matches&&`${matches} ${matches===1?'Match activ':'Match-uri active'}`].filter(Boolean);
  return <p className="notice own-requests">{parts.join(' · ')}. <button className="text-button" onClick={()=>nav('match/cereri')}>Vezi cererile</button></p>;

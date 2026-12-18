@@ -6,6 +6,8 @@ import {Button,Heading,Section,Empty,Modal,Toggle} from '../ui';
 import {Avatar} from '../ProfilePhoto';
 import {industries} from '../model';
 import {loadErrorInfo} from './validation.ts';
+import {OfferDetails,OfferFields} from './Invest';
+import {offerFromForm,offerSummary} from './offer.ts';
 import {RolePicker,SkillPicker} from '../ParticipationFields';
 import {hasSkillFolded,roleName} from '../participation';
 import {FIN_FIELDS,LOOKING_FOR,MAX_PROJECTS,STAGES,TEXT_FIELDS,emptyProjectForm,finDisplay,formFromProject,formatProblems,investmentLabel,locationLabel,lookingName,parseLinks,
@@ -73,7 +75,7 @@ export function ProjectEditor({api,userId,id,nav,notify,startStep=0}:{api:Projec
  const [loaded,setLoaded]=useState<Loaded|null>(id?null:{id:null,updated_at:null,status:'draft',form:emptyProjectForm()});
  const [error,setError]=useState<ErrorInfo|null>(null);
  useEffect(()=>{if(!id)return;(async()=>{try{const b=await api.get(id,userId);if(!b||b.project.owner_id!==userId){setError({code:'42501',hint:'Proiectul nu există sau nu îți aparține.'});return}
-  setLoaded({id:b.project.id,updated_at:b.project.updated_at,status:b.project.status,form:formFromProject(b.project,b.priv)})}catch(e){setError(loadErrorInfo(e))}})()},[id]);
+  setLoaded({id:b.project.id,updated_at:b.project.updated_at,status:b.project.status,form:formFromProject(b.project,b.priv,b.offer??null)})}catch(e){setError(loadErrorInfo(e))}})()},[id]);
  if(error)return <Empty>Proiectul nu poate fi editat.<br/><small>{error.hint}</small><br/><small>Cod tehnic: {error.code}</small><Button secondary onClick={()=>nav('projects')}>Înapoi la proiectele mele</Button></Empty>;
  if(!loaded)return <Empty>Se încarcă proiectul…</Empty>;
  return <ProjectWizard key={loaded.id??'nou'} api={api} userId={userId} initial={loaded} nav={nav} notify={notify} startStep={startStep}/>;
@@ -110,7 +112,7 @@ export function ProjectWizard({api,userId,initial,nav,notify,startStep=0}:{api:P
    else setProblems([projectErrorMessage(code)]);
   }finally{setBusy(false)}
  };
- const reloadSaved=async()=>{if(!saved.id)return;setBusy(true);try{const b=await api.get(saved.id,userId);if(b){const f=formFromProject(b.project,b.priv);setSaved({id:b.project.id,updated_at:b.project.updated_at,status:b.project.status,form:f});setForm(f);setConflict(false)}}catch(e){setProblems([projectErrorMessage(codeOf(e))])}finally{setBusy(false)}};
+ const reloadSaved=async()=>{if(!saved.id)return;setBusy(true);try{const b=await api.get(saved.id,userId);if(b){const f=formFromProject(b.project,b.priv,b.offer??null);setSaved({id:b.project.id,updated_at:b.project.updated_at,status:b.project.status,form:f});setForm(f);setConflict(false)}}catch(e){setProblems([projectErrorMessage(codeOf(e))])}finally{setBusy(false)}};
  const leave=()=>nav(saved.id?'project/'+saved.id:'projects');
 
  const text=(k:TextKey|'title'|'summary'|'city',label:string,area=true,max?:number)=><label className="field" key={k}><span>{label}</span>{area?<textarea value={form[k]} maxLength={max} onChange={e=>set(k,e.target.value)}/>:<input value={form[k]} maxLength={max} onChange={e=>set(k,e.target.value)}/>}</label>;
@@ -163,14 +165,18 @@ export function ProjectWizard({api,userId,initial,nav,notify,startStep=0}:{api:P
       {!form.sought_skills.length&&!form.sought_roles.length&&<p className="notice">Recomandare: adaugă cel puțin o competență sau un rol, ca persoanele potrivite să găsească proiectul mai ușor. Poți publica și fără ele.</p>}
      </section>
      :(form.sought_skills.length>0||form.sought_roles.length>0)&&<p className="caption"><Lock size={12}/> Competențele și rolurile căutate sunt păstrate, dar nu sunt afișate public și nu apar în căutare cât timp proiectul nu caută colegi sau parteneri. Reapar dacă bifezi „Colegi” sau „Parteneri”.</p>}
-    {form.looking_for.includes('investitie')&&<p className="caption">{previewInvestment}. Suma se completează la pasul 4 („Investiție căutată”). Poți publica și fără sumă: apare „Investiție de stabilit”. <button type="button" className="text-button" onClick={()=>setStep(3)}>Mergi la pasul 4</button></p>}
+    {form.looking_for.includes('investitie')&&<>
+     <p className="caption">{previewInvestment}. Suma se completează la pasul 4 („Investiție căutată”). Poți publica și fără sumă: apare „Investiție de stabilit”. <button type="button" className="text-button" onClick={()=>setStep(3)}>Mergi la pasul 4</button></p>
+     <OfferFields form={form.offer} onChange={v=>set('offer',v)}/>
+    </>}
     <h3>Previzualizare (ce văd ceilalți după publicare)</h3>
     <div className="project-preview"><strong>{form.title.trim()||'Proiect fără titlu'}</strong><p>{form.summary.trim()||'Descrierea scurtă apare aici.'}</p>
      <small>{[stageName(form.stage),form.industry,locationLabel(form)].filter(Boolean).join(' · ')}</small>
      {form.looking_for.length>0&&<p className="caption">Caută: {LOOKING_FOR.filter(([id])=>form.looking_for.includes(id)).map(([,l])=>l).join(' · ')}</p>}
      {seeksPeople(form.looking_for)&&form.sought_skills.length>0&&<p className="caption">Competențe căutate: {form.sought_skills.join(' · ')}</p>}
      {seeksPeople(form.looking_for)&&form.sought_roles.length>0&&<p className="caption">Roluri căutate: {form.sought_roles.map(roleName).join(' · ')}</p>}
-     {previewInvestment&&<p><strong>{previewInvestment}</strong></p>}</div>
+     {previewInvestment&&<p><strong>{previewInvestment}</strong></p>}
+     {previewInvestment&&<p className="caption">Oferta: {offerSummary(form.offer.types.length?offerFromForm(form.offer):null)}</p>}</div>
     <p className="caption">Celelalte date financiare și linkurile către plan rămân private.</p>
    </>}
    {problems.length>0&&<div role="alert">{problems.map(p=><p className="error" key={p}>{p}</p>)}</div>}
@@ -225,7 +231,7 @@ export function ProjectPage({api,userId,id,nav,notify,onOwner,onFind,collab}:{ap
  useEffect(()=>{void load()},[id]);
  const act=async(fn:()=>Promise<unknown>,ok:string,after?:()=>void)=>{if(busy)return;setBusy(true);setMessage('');try{await fn();setModal(null);notify(ok);if(after)after();else await load()}catch(e){setModal(null);const c=codeOf(e);setMessage(c==='PT409'?'Proiectul a fost modificat între timp, pe alt dispozitiv. Pagina a fost reîncărcată; verifică versiunea actuală.':projectErrorMessage(c));if(c==='PT409')await load()}finally{setBusy(false)}};
  return <ProjectPageView state={state} userId={userId} nav={nav} onFind={onFind} collab={collab} message={message} busy={busy} modal={modal} setModal={setModal} onRetry={()=>void load()}
-  onPublish={b=>{const miss=publishMissing(formFromProject(b.project,b.priv));if(miss.length){setMessage(`Pentru publicare completează: ${miss.map(m=>m.text).join(', ')}.`);return}void act(()=>api.setStatus(b.project.id,b.project.updated_at,'published').then(()=>preferProjectsTab(userId,'published')),'Proiectul a fost publicat.')}}
+  onPublish={b=>{const miss=publishMissing(formFromProject(b.project,b.priv,b.offer??null));if(miss.length){setMessage(`Pentru publicare completează: ${miss.map(m=>m.text).join(', ')}.`);return}void act(()=>api.setStatus(b.project.id,b.project.updated_at,'published').then(()=>preferProjectsTab(userId,'published')),'Proiectul a fost publicat.')}}
   onUnpublish={b=>{void act(()=>api.setStatus(b.project.id,b.project.updated_at,'draft').then(()=>preferProjectsTab(userId,'draft')),'Proiectul a fost retras din publicare și este acum o ciornă privată.')}}
   onDelete={b=>{void act(()=>api.remove(b.project.id).then(()=>preferProjectsTab(userId,'draft')),'Ciorna a fost ștearsă definitiv.',()=>nav('projects'))}}/>;
 }
@@ -258,6 +264,7 @@ export function ProjectPageView({state,userId,nav,onFind,collab,message,busy,mod
   </div>}
   {message&&<p className="error" role="alert">{message}</p>}
   {collab?.(b)}
+  {p.looking_for.includes('investitie')&&(own||p.status==='published')&&<OfferDetails offer={b.offer} own={own} published={p.status==='published'} onEdit={own?()=>nav('project-edit/'+p.id+'/pas-6'):undefined}/>}
   <SoughtSection p={p} priv={b.priv} own={own} finder={!!onFind}/>
   {own&&<FindCollaborators p={p} onFind={onFind} nav={nav}/>}
   {texts.map(([k,label])=><section className="panel" key={k}><h3>{label}</h3><p>{p[k]}</p></section>)}
