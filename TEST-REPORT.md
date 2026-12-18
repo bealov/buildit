@@ -1079,8 +1079,7 @@ detalii neconfirmate explicit (punctele 1 și 3), analizate mai jos.
   ca lista să se încarce (sub o secundă), o dezactivare foarte rapidă poate sări peste confirmare.
   - Efectul în baza de date rămâne corect (propunerile se închid, cu motivul vizibil în istoric).
   - Se pierde doar avertismentul.
-  - Corecția propusă este mică: comutatorul stă inactiv până la încărcarea cererilor. Rămâne de stabilit
-    când se face.
+  - **Corectată** după această analiză; vezi „Etapa 8 · corecție: confirmarea dezactivării” mai jos.
 
 #### Concluzie pentru etapele 8 și 9
 
@@ -1093,5 +1092,37 @@ Nu există probleme funcționale importante deschise:
 Rămân, fără caracter blocant:
 - confirmarea manuală a mesajului pentru oferta incompletă (recomandată);
 - confirmarea manuală a ferestrei dinaintea dezactivării (recomandată; acoperită acum de testul simulat);
-- observația minoră de mai sus;
+- observația minoră de mai sus (corectată ulterior, vezi secțiunea următoare);
 - verificarea automată a contului de administrator, amânată intenționat (fără secrete opționale).
+
+### Etapa 8 · corecție: confirmarea dezactivării (18 decembrie 2026)
+
+**Problema:** până la încărcarea cererilor, numărul propunerilor în așteptare era considerat 0. O dezactivare
+foarte rapidă a opțiunii „Accept propuneri de la Creatori” putea sări peste fereastra de confirmare.
+
+**Corecția** (doar în interfață; fără migrare nouă, baza de date nu se schimbă):
+- cât timp cererile se încarcă, comutatorul este inactiv dacă opțiunea e pornită, cu textul
+  „Se verifică propunerile în așteptare… Opțiunea poate fi dezactivată după verificare.”;
+- dacă încărcarea eșuează, comutatorul rămâne inactiv, cu mesajul „Nu am putut verifica propunerile în
+  așteptare, deci opțiunea nu poate fi dezactivată încă…” și butonul „Încearcă din nou”;
+- după încărcare, comportamentul rămâne cel de dinainte: confirmare dacă există propuneri în așteptare,
+  dezactivare directă dacă nu există;
+- activarea opțiunii nu depinde de cereri și rămâne posibilă oricând;
+- fereastra de confirmare afișează numărul din momentul deschiderii;
+- celelalte elemente ale interfeței nu au fost modificate.
+
+**Teste:**
+
+| Test | Ce verifică | Unde a rulat |
+|---|---|---|
+| `npm test` | 94 de teste unitare trecute; 985 de verificări de randare, inclusiv regula nouă (încărcare și eroare: dezactivare blocată; 0 sau mai multe propuneri: permisă) | **Local** |
+| `npm run test:e2e` | 47 de pași trecuți. Pasul retragerii acordului ține cererea `my_invest_requests` în așteptare: comutatorul este inactiv, un click nu deschide fereastra și nu salvează nimic. Apoi simulează eșecul: apare mesajul, comutatorul rămâne inactiv, fără depășirea ecranului. „Încearcă din nou” deblochează comutatorul și urmează confirmarea obișnuită | **Local**, Chromium, **server Supabase simulat**, la 360, 390 și 1366 px |
+| Control | Același test E2E rulat pe codul de dinainte de corecție **eșuează** (nu apare starea de verificare), deci testul surprinde problema | **Local**, simulat, 390 px |
+| `npm run lint`, `npm run build`, typecheck | fără erori | **Local** |
+
+**Neverificat pe buildit-dev sau manual.** Corecția nu atinge baza de date, deci verificarea automată pe
+buildit-dev nu se schimbă. O verificare manuală pe Vercel Preview este opțională: în Setări, cu o conexiune
+lentă (de exemplu, limitarea rețelei din instrumentele browserului), comutatorul trebuie să fie inactiv până
+apare starea finală.
+
+**Starea etapelor 8 și 9:** încheiate, conform deciziei utilizatorului, după această corecție.

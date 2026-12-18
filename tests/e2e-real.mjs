@@ -40,7 +40,7 @@ const extraPeople=[
  ...Array.from({length:12},(_,i)=>person(`99999999-0000-4000-8000-0000000000${String(i).padStart(2,'0')}`,`Membru ${i+1}`,{skills:['Vânzări'],weekly_hours:5,created_at:`2026-11-0${(i%9)+1}T1${i%10}:00:00Z`}))
 ];
 const extraRoles=[{user_id:users.C.id,role:'creator'},{user_id:'dddddddd-0000-4000-8000-000000000004',role:'creator'},{user_id:'eeeeeeee-0000-4000-8000-000000000005',role:'investor'},{user_id:'ffffffff-0000-4000-8000-000000000006',role:'creator'},...extraPeople.slice(4).map(p=>({user_id:p.id,role:'creator'}))];
-const sim={failDiscover:false,noAdminMigration:false};
+const sim={failDiscover:false,noAdminMigration:false,failInvestRequests:false,holdInvestRequests:null}; // hold: o promisiune care ține cererea în așteptare
 const admins=new Set(['abcdabcd-0000-4000-8000-00000000000f']);
 // Simulare a 20261216000000_discover_people_for_project.sql: p_project = proiect propriu, publicat, care caută Colegi/Parteneri (altfel PT404).
 function discoverPeople(me,b){
@@ -366,6 +366,7 @@ const server=createServer(async(req,res)=>{
  }
  if(path.startsWith('/rest/v1/rpc/')&&/invest|opportunit|saved_projects/.test(path)){
   if(!me)return send(res,401,{code:'42501',message:'permission denied'});
+  if(path.endsWith('/my_invest_requests')){if(sim.holdInvestRequests)await sim.holdInvestRequests;if(sim.failInvestRequests)return send(res,503,{code:'PGRST002',message:'Service unavailable'})}
   if(sim.noInvestMigration)return send(res,404,{code:'PGRST202',message:'Could not find the function'});
   const r=investRpc(me,path.slice('/rest/v1/rpc/'.length),body);
   if(!r)return send(res,404,{code:'PGRST202',message:'not found'});
@@ -1189,7 +1190,23 @@ try{
   await logout8();await login(users.B);await page.getByRole('heading',{name:/Bună, Bogdan/}).waitFor();
   await page.locator('.bottom-nav .count-badge').getByText('1').waitFor();
   await page.evaluate(()=>{location.hash='settings'});await page.getByRole('heading',{name:'Propuneri de la Creatori'}).waitFor();
-  await page.getByLabel('Accept propuneri de la Creatori').click();
+  // Cât timp cererile nu s-au încărcat, opțiunea nu poate fi dezactivată (altfel confirmarea ar fi sărită)
+  const toggle=()=>page.getByLabel('Accept propuneri de la Creatori');
+  let release;sim.holdInvestRequests=new Promise(r=>{release=r});
+  await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+  await page.getByText('Se verifică propunerile în așteptare',{exact:false}).waitFor();
+  assert.ok(await toggle().isDisabled(),'dezactivarea blocată în timpul încărcării');
+  await toggle().click({force:true});assert.equal(await dlg().count(),0,'fără confirmare și fără salvare în timpul încărcării');
+  assert.equal(db.profiles[users.B.id].open_to_proposals,true);
+  // Încărcarea eșuează: mesaj clar, opțiunea rămâne blocată, apoi reîncercarea o deblochează
+  sim.failInvestRequests=true;sim.holdInvestRequests=null;release();
+  await page.getByText('Nu am putut verifica propunerile în așteptare',{exact:false}).waitFor();
+  assert.ok(await toggle().isDisabled(),'dezactivarea blocată după eroare');
+  await noOverflow8('eroare la verificarea propunerilor');
+  sim.failInvestRequests=false;await page.locator('.proposals-setting').getByRole('button',{name:'Încearcă din nou'}).click();
+  await page.waitForFunction(()=>document.querySelector('.proposals-setting input')?.disabled===false);
+  assert.ok(!(await text()).includes('Nu am putut verifica propunerile'),'mesajul dispare după reîncercare');
+  await toggle().click();
   await dlg().getByText('Ai o propunere în așteptare de la creatori',{exact:false}).waitFor();
   await noOverflow8('confirmarea retragerii acordului');
   assert.equal(db.profiles[users.B.id].open_to_proposals,true,'nimic nu se schimbă înainte de confirmare');

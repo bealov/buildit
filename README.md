@@ -147,7 +147,7 @@ Pentru Investitor, Match are trei file: **Oportunități · Salvate · Cereri**.
 - **Oportunități:** proiecte publicate care caută investiție, cu rezumatul ofertei. Se pot filtra după suma totală căutată și tipul ofertei.
 - **Salvate:** proiectele păstrate pentru mai târziu.
 - Pe pagina proiectului: oferta completă, „Salvează proiectul” și „Sunt interesat”, cu mesaj opțional.
-- În Setări, opțiunea „Accept propuneri de la Creatori” este implicit oprită. Doar cu ea activă, investitorul apare în lista Investitorilor și poate primi propuneri.
+- În Setări, opțiunea „Accept propuneri de la Creatori” este implicit oprită. Doar cu ea activă, investitorul apare în lista Investitorilor și poate primi propuneri. Dezactivarea devine posibilă doar după încărcarea cererilor, ca să nu fie sărită confirmarea pentru propunerile în așteptare; dacă încărcarea eșuează, apare un mesaj cu „Încearcă din nou”.
 - Bugetul rămâne confidențial.
 
 Pentru Creator, Match are fila **Investitori**, iar pe profilul unui investitor apare „Propune proiectul”. Doar proprietarul vede câți investitori sunt interesați de proiectul său.

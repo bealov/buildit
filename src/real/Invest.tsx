@@ -411,17 +411,23 @@ function ProposeDialog({investor,projects,data,ctx,close}:{investor:{id:string;n
 // ---------------------------------------------------------------------------
 // Setări (Investitor): „Accept propuneri de la Creatori”
 // ---------------------------------------------------------------------------
-export function ProposalsSetting({api,userId,pending,changed}:{api:InvestApi;userId:string;pending:number;changed:()=>void}){
- const [open,setOpen]=useState<boolean|null|'missing'>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[confirm,setConfirm]=useState(false);
+/** Propunerile în așteptare: număr cunoscut, încă se încarcă sau încărcarea a eșuat. */
+export type PendingProposals=number|'loading'|'error';
+/** Dezactivarea cere numărul propunerilor în așteptare (pentru confirmare); activarea nu depinde de el. */
+export const canTurnOff=(pending:PendingProposals)=>typeof pending==='number';
+export function ProposalsSetting({api,userId,pending,changed,retry}:{api:InvestApi;userId:string;pending:PendingProposals;changed:()=>void;retry:()=>void}){
+ const [open,setOpen]=useState<boolean|null|'missing'>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[confirm,setConfirm]=useState<number|null>(null); // numărul din momentul deschiderii confirmării
  useEffect(()=>{let on=true;api.openToProposals(userId).then(v=>{if(on)setOpen(v===null?'missing':v)},()=>{if(on)setOpen('missing')});return()=>{on=false}},[userId]);
- const save=async(v:boolean)=>{if(busy)return;setBusy(true);setError('');try{await api.setOpenToProposals(userId,v);setOpen(v);setConfirm(false);changed()}catch(e){setError(investMissing(e)?INVEST_MIGRATION_TEXT:'Setarea nu a putut fi salvată. Încearcă din nou.')}finally{setBusy(false)}};
+ const save=async(v:boolean)=>{if(busy)return;setBusy(true);setError('');try{await api.setOpenToProposals(userId,v);setOpen(v);setConfirm(null);changed()}catch(e){setError(investMissing(e)?INVEST_MIGRATION_TEXT:'Setarea nu a putut fi salvată. Încearcă din nou.')}finally{setBusy(false)}};
  if(open===null)return <div className="panel proposals-setting"><p className="caption">Se încarcă setarea pentru propuneri…</p></div>;
  if(open==='missing')return <div className="panel proposals-setting"><h3>Propuneri de la Creatori</h3><p className="caption">{INVEST_MIGRATION_TEXT}</p></div>;
  return <div className="panel proposals-setting"><h3>Propuneri de la Creatori</h3>
-  <Toggle label="Accept propuneri de la Creatori" checked={open} onChange={()=>{if(busy)return;if(open&&pending>0){setConfirm(true);return}void save(!open)}}/>
+  <Toggle label="Accept propuneri de la Creatori" checked={open} disabled={busy||(open&&!canTurnOff(pending))} onChange={()=>{if(busy)return;if(open){if(!canTurnOff(pending))return;if((pending as number)>0){setConfirm(pending as number);return}}void save(!open)}}/>
+  {open&&pending==='loading'&&<p className="caption" role="status">Se verifică propunerile în așteptare… Opțiunea poate fi dezactivată după verificare.</p>}
+  {open&&pending==='error'&&<div className="notice" role="alert"><p>Nu am putut verifica propunerile în așteptare, deci opțiunea nu poate fi dezactivată încă. Verifică conexiunea și încearcă din nou.</p><Button secondary onClick={retry}>Încearcă din nou</Button></div>}
   <p className="caption">{open?'Apari în lista Investitorilor din Match, iar creatorii îți pot propune proiectele lor.':'Nu apari în lista Investitorilor. Poți descoperi oricum proiectele și îți poți arăta interesul.'} Bugetul și preferințele tale private nu sunt afișate niciodată. Se salvează imediat.</p>
   {error&&<p className="error" role="alert">{error}</p>}
-  {confirm&&<Modal title="Nu mai accepți propuneri?" onClose={()=>setConfirm(false)}><p>Ai {pending===1?'o propunere':`${pending} propuneri`} în așteptare de la creatori. {pending===1?'Aceasta se închide':'Acestea se închid'} automat, iar profilul tău nu mai apare în lista Investitorilor. Interesul pe care l-ai trimis tu rămâne activ.</p>
-   <Button onClick={()=>void save(false)} disabled={busy}>Nu mai accept propuneri</Button><Button secondary onClick={()=>setConfirm(false)}>Anulează</Button></Modal>}
+  {confirm!==null&&<Modal title="Nu mai accepți propuneri?" onClose={()=>setConfirm(null)}><p>Ai {confirm===1?'o propunere':`${confirm} propuneri`} în așteptare de la creatori. {confirm===1?'Aceasta se închide':'Acestea se închid'} automat, iar profilul tău nu mai apare în lista Investitorilor. Interesul pe care l-ai trimis tu rămâne activ.</p>
+   <Button onClick={()=>void save(false)} disabled={busy}>Nu mai accept propuneri</Button><Button secondary onClick={()=>setConfirm(null)}>Anulează</Button></Modal>}
  </div>;
 }

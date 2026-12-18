@@ -405,6 +405,9 @@ await build({entryPoints:['src/real/Invest.tsx'],bundle:true,platform:'node',for
   has(html(React.createElement(C.RequestsView,{mode:'investor',state:{data:{requests:[],matches:[]},status:'ready'},tab:'received',setTab:noop,ctx,nav:noop})),'Accept propuneri de la Creatori','investitor: cereri goale');
   const mixed=html(React.createElement(C.RequestsView,{state:{data:{requests:[{...rq,kind:'interes',is_owner:true}],matches:[]},status:'ready'},tab:'received',setTab:noop,ctx,nav:noop}));has(mixed,'Investitor interesat','creator: interes primit');has(mixed,'>Investiție<','creator: eticheta domeniului');
   const m=html(React.createElement(C.MatchModal,{notice:{project:'Atelier verde',other:'Vlad',domain:'investitie'},close:noop,open:noop}));has(m,'să discutați despre o investiție','Match investitor');has(m,'nu reprezintă o investiție','Match investitor: fără obligații');}
+ // Dezactivarea acordului cere numărul propunerilor în așteptare (altfel confirmarea ar putea fi sărită)
+ assert.equal(I.canTurnOff('loading'),false,'în timpul încărcării nu se poate dezactiva');assert.equal(I.canTurnOff('error'),false,'după o eroare nu se poate dezactiva');
+ assert.equal(I.canTurnOff(0),true,'fără propuneri: dezactivare directă');assert.equal(I.canTurnOff(2),true,'cu propuneri: dezactivare după confirmare');checks+=4;
  // E6 modificată: statisticile platformei nu apar utilizatorilor (doar administratorului, etapa 9)
  assert.equal(I.PlatformStatsView,undefined,'fără componenta de statistici pentru utilizatori');checks++;
  // Integrare: Acasă și Setări

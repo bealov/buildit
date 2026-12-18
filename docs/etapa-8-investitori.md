@@ -33,6 +33,9 @@ creează obligații contractuale. Platforma nu procesează plăți și nu verifi
 - **Setări → „Accept propuneri de la Creatori”** este implicit oprit și se salvează imediat.
   - Doar cu opțiunea activă, investitorul apare în lista Investitorilor și poate primi propuneri.
   - Dacă o dezactivezi, propunerile în așteptare se închid automat (cu confirmare).
+  - Dezactivarea devine posibilă doar după ce cererile s-au încărcat, ca fereastra de confirmare să nu fie
+    sărită. Până atunci apare „Se verifică propunerile în așteptare…”. Dacă încărcarea eșuează, opțiunea
+    rămâne activă și blocată, cu un mesaj și butonul „Încearcă din nou”. Activarea nu depinde de cereri.
   - Interesul trimis de tine rămâne activ.
 - **Descoperă** arată toate proiectele publicate, ca răsfoire generală. O notă trimite la Match → Oportunități
   pentru filtrele de investiție, ca acestea să nu fie dublate.
@@ -272,7 +275,9 @@ Verifică pe telefon cel puțin pașii 2, 3, 5 și 7.
 6. **Propunerea către un investitor fără acord** este permisă doar dacă acesta și-a arătat deja interesul
    pentru acel proiect. Atunci devine Match reciproc, fără a fi o propunere nesolicitată.
 7. **Setarea „Accept propuneri”** se salvează imediat, separat de formularul de profil. Astfel, închiderea
-   propunerilor în așteptare este confirmată explicit.
+   propunerilor în așteptare este confirmată explicit. Comutatorul nu poate fi dezactivat cât timp numărul
+   propunerilor în așteptare nu este cunoscut (încărcare în curs sau eșuată); fereastra afișează numărul
+   din momentul în care a fost deschisă.
 8. **Salvate:** un investitor poate salva orice proiect publicat al altcuiva, inclusiv unul care nu caută
    investiție. Dacă proiectul este retras, rămâne în listă ca „Proiect indisponibil”.
 9. **Codul PT428 la publicare** este produs de un trigger amânat la finalul tranzacției. Este testat local
