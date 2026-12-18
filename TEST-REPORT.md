@@ -889,3 +889,32 @@ Ghid: [docs/etapa-9-administrare.md](docs/etapa-9-administrare.md). Migrarea `20
 ### Manual
 
 Nicio verificare manuală raportată încă.
+
+## Etapele 8 și 9 · automat pe buildit-dev · 18 decembrie 2026 (verificat în GitHub)
+
+Utilizatorul a aplicat ambele migrări (`20261229000000_investor_connections.sql` și
+`20261230000000_admin_panel.sql`) și a pornit verificarea cu eticheta `verifica-buildit-dev`. Rularea
+GitHub Actions „Permisiuni buildit-dev” (#50381984453, commit `df285e5`) s-a încheiat cu **200 trecute,
+0 eșuate, 6 omise**.
+
+Confirmate pe Supabase găzduit:
+- **etapa 8:**
+  - vizitatorul nu are acces;
+  - A, B și C văd doar cererile, Match-urile și salvările proprii; scrierile directe sunt refuzate;
+  - lista Investitorilor nu conține bugete;
+  - Oportunitățile pentru C conțin doar proiecte eligibile;
+  - pe proiectul temporar: PT428 fără ofertă (confirmat și prin API-ul găzduit), B nu poate modifica oferta,
+    propunerea fără acord este refuzată (PT404), interesul nu se dublează, permisiunile 42501, mesajul lung
+    (22001), retragerea și PT409, refuzul și PT423, salvarea și eliminarea;
+  - niciun Match creat; curățenie completă;
+- **E6 modificată:** `platform_stats` nu este disponibilă pentru A, B sau C;
+- **etapa 9:**
+  - vizitatorul este refuzat;
+  - A, B și C nu sunt administratori, primesc 42501 la statistici și nu pot citi `private.admins`.
+
+Omise (6):
+- 5 verificări care depind de date existente în conturi (proiecte proprii fără competențe, rolul Creator al lui
+  B, „Potrivite cu profilul meu” pentru C);
+- verificarea contului de administrator: secretele opționale `BUILDIT_TEST_ADMIN_*` nu sunt configurate.
+
+Încă neconfirmate de utilizator: rezultatele interogărilor de verificare din SQL Editor și verificările manuale.
