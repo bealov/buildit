@@ -226,7 +226,6 @@ function investRpc(me,fn,b){
    .filter(p=>!q||[p.display_name,p.bio,p.company,p.objectives].some(x=>foldS(x).includes(q))).sort((x,y)=>(y.created_at||'').localeCompare(x.created_at||''))
    .map(({id,display_name,avatar_path,bio,city,company,industries,objectives,created_at})=>({id,display_name,avatar_path,bio,city,company,industries,objectives,created_at:created_at||'2026-11-01T00:00:00Z'}))};
  }
- if(fn==='platform_stats')return {data:[{users:Object.keys(db.profiles).length,published_projects:Object.values(db.projects).filter(p=>p.status==='published').length,creator_matches:db.collab_matches.length,investor_connections:db.invest_matches.length}]};
  if(fn==='send_invest_request'){
   const msg=String(b.p_message??'').trim();if(msg.length>500)return pgErr('22001','Mesajul poate avea cel mult 500 de caractere.');
   const pr=db.projects[b.p_project];if(!seeksInv(pr))return pgErr('PT404','Proiectul nu caută investiție în acest moment.');
@@ -346,7 +345,7 @@ const server=createServer(async(req,res)=>{
    db.saved_projects.push({user_id:me.id,project_id:p.id,created_at:nowIso()});return send(res,201,'');}
   if(method==='DELETE'){const pid=(url.searchParams.get('project_id')||'').replace(/^eq\./,'');db.saved_projects=db.saved_projects.filter(s=>!(s.user_id===me.id&&s.project_id===pid));return send(res,204)}
  }
- if(path.startsWith('/rest/v1/rpc/')&&/invest|opportunit|saved_projects|platform_stats/.test(path)){
+ if(path.startsWith('/rest/v1/rpc/')&&/invest|opportunit|saved_projects/.test(path)){
   if(!me)return send(res,401,{code:'42501',message:'permission denied'});
   if(sim.noInvestMigration)return send(res,404,{code:'PGRST202',message:'Could not find the function'});
   const r=investRpc(me,path.slice('/rest/v1/rpc/'.length),body);
@@ -1093,7 +1092,7 @@ try{
   assert.equal(db.saved_projects.length,0);
   await page.getByRole('tab',{name:'Oportunități'}).click();await waitO(3);
  });
- await step('„Sunt interesat” (Investitor) → Creatorul vede numărul doar pe proiectul propriu (E7) și cererea → acceptare → Match; statisticile cresc',async()=>{
+ await step('„Sunt interesat” (Investitor) → Creatorul vede numărul doar pe proiectul propriu (E7) și cererea → acceptare → Match',async()=>{
   const dlg=()=>page.locator('dialog[open]');
   await ocards().filter({hasText:'Platformă educațională'}).getByRole('button',{name:/Vezi proiectul/}).click();
   await page.getByRole('heading',{name:'Platformă educațională'}).waitFor();
@@ -1114,7 +1113,7 @@ try{
   assert.ok(!(await text()).includes('investitor interesat'),'E7: doar proprietarul vede interesul');
   // Cora (proprietara): numărul, apoi cererea → Acceptă → Match
   await logout8();await login(users.C);await page.getByRole('heading',{name:/Bună, Cora/}).waitFor();
-  await page.locator('.stats-4').getByText('Conexiuni cu Investitori').waitFor();
+  assert.ok(!(await text()).includes('BuildIT în cifre'),'Acasă: fără statistici pentru utilizatori');
   await page.evaluate(()=>{location.hash='project/dp-platforma'});await page.getByText('1 investitor interesat',{exact:false}).waitFor();
   await page.getByRole('button',{name:'Vezi cererile'}).click();
   await page.getByText('Mă interesează planul de extindere.').waitFor();
@@ -1123,8 +1122,6 @@ try{
   await dlg().getByText('Match realizat!').waitFor();await dlg().getByText('nu reprezintă o investiție',{exact:false}).waitFor();
   await dlg().getByRole('button',{name:'Închide'}).first().click();
   assert.equal(db.invest_matches.length,1);assert.equal(db.invest_matches[0].investor_id,users.B.id);
-  await page.goto(ORIGIN+'/#home');await page.locator('.stats-4').waitFor();
-  const stats=await page.locator('.stats-4').innerText();assert.match(stats,/Conexiuni cu Investitori\s*1$/,'conexiunile se numără din Match-uri');
  });
  await step('Propunere (Creator → Investitor): doar cu acordul din Setări; refuz → 30 de zile; retragerea acordului ascunde investitorul',async()=>{
   const dlg=()=>page.locator('dialog[open]');

@@ -4,7 +4,8 @@
 Migrarea **nu este aplicată** pe buildit-dev. Production nu este modificat.
 
 Deciziile aprobate sunt E1–E7 din [propunere-etapa-8-investitori.md](propunere-etapa-8-investitori.md),
-împreună cu completările din mesajul de aprobare.
+împreună cu completările din mesajul de aprobare. **E6 a fost modificată** pe 18 decembrie 2026, înainte de
+aplicarea migrării (vezi mai jos).
 
 Un **Match** înseamnă doar că ambele părți vor să înceapă o discuție. Nu reprezintă o investiție și nu
 creează obligații contractuale. Platforma nu procesează plăți și nu verifică părțile.
@@ -78,16 +79,17 @@ creează obligații contractuale. Platforma nu procesează plăți și nu verifi
   arată detaliile. Sub ofertă apare avertismentul: oferta este orientativă, nu reprezintă o obligație
   contractuală, iar platforma nu oferă consultanță juridică sau financiară.
 
-### Acasă · „BuildIT în cifre” (E6)
+### E6 modificată · fără statistici pentru utilizatori
 
-Pentru toți utilizatorii autentificați apar patru totaluri reale: **Utilizatori înregistrați**, **Proiecte
-publicate**, **Match-uri între Creatori** și **Conexiuni cu Investitori**.
-
-- Se numără perechile, nu evenimentele: un Match reactivat rămâne același rând, deci nu apar dubluri.
-- Conexiunile încheiate rămân în istoric.
-- Conturile șterse nu se mai numără.
-- Conexiunile nu sunt prezentate drept investiții.
-- Funcția întoarce doar patru numere. Fără migrare sau la eroare, secțiunea nu apare.
+Statisticile generale ale platformei sunt accesibile **exclusiv unui cont de administrator**, conform
+cerinței clarificate a profesorului.
+- „BuildIT în cifre” a fost eliminat de pe Acasă.
+- Funcția `platform_stats()` a fost scoasă din migrarea etapei 8. Migrarea nu fusese aplicată, deci nu a fost
+  rescrisă o migrare aplicată.
+- Utilizatorii obișnuiți nu au acces la statistici nici prin interfață, nici prin API.
+- Panoul de administrare, cu acces restricționat și în baza de date, se face în **etapa 9**, cu migrare
+  separată. Regulile de numărare (fără dubluri, istoricul inclus, conexiunile nu sunt investiții) se păstrează
+  acolo.
 
 ---
 
@@ -124,9 +126,9 @@ Link: [supabase/migrations/20261229000000_investor_connections.sql](https://gith
 - Adaugă:
   - coloana `profiles.open_to_proposals`;
   - tabelele `project_offers`, `invest_requests`, `invest_matches` și `saved_projects`, toate cu RLS;
-  - zece funcții pentru utilizatori: `send_invest_request`, `respond_invest_request`, `withdraw_invest_request`,
+  - nouă funcții pentru utilizatori: `send_invest_request`, `respond_invest_request`, `withdraw_invest_request`,
     `end_invest_match`, `my_invest_requests`, `my_invest_matches`, `discover_opportunities`,
-    `my_saved_projects`, `discover_investors`, `platform_stats`;
+    `my_saved_projects`, `discover_investors`;
   - triggerele pentru oferta obligatorie și închiderile automate.
 - Recreează `save_project` (aceeași semnătură), ca să salveze și oferta.
 - Funcțiile cu efecte sunt SECURITY DEFINER, cu `search_path` gol; funcțiile de citire sunt SECURITY INVOKER.
@@ -146,19 +148,19 @@ select
   (select count(*) from pg_tables where schemaname = 'public' and tablename in ('project_offers', 'invest_requests', 'invest_matches', 'saved_projects') and rowsecurity) as tabele_cu_rls,
   (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('send_invest_request', 'respond_invest_request', 'withdraw_invest_request', 'end_invest_match',
-      'my_invest_requests', 'my_invest_matches', 'discover_opportunities', 'my_saved_projects', 'discover_investors', 'platform_stats')) as functii,
+      'my_invest_requests', 'my_invest_matches', 'discover_opportunities', 'my_saved_projects', 'discover_investors')) as functii,
   (select bool_and(not has_function_privilege('anon', p.oid, 'execute')) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('send_invest_request', 'respond_invest_request', 'withdraw_invest_request', 'end_invest_match',
-      'my_invest_requests', 'my_invest_matches', 'discover_opportunities', 'my_saved_projects', 'discover_investors', 'platform_stats')) as vizitatori_fara_acces,
+      'my_invest_requests', 'my_invest_matches', 'discover_opportunities', 'my_saved_projects', 'discover_investors')) as vizitatori_fara_acces,
   (select bool_and(not has_table_privilege('authenticated', t, op)) from unnest(array['public.invest_requests', 'public.invest_matches']) t,
     unnest(array['INSERT', 'UPDATE', 'DELETE']) op) as fara_scrieri_directe,
   (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = 'open_to_proposals') as coloana_profil,
   (select count(*) from pg_trigger where tgname in ('projects_offer_required', 'project_offers_required', 'projects_invest_after_update')) as triggere;
 ```
 
-**Rezultat așteptat:** `4 | 10 | true | true | 1 | 3`:
+**Rezultat așteptat:** `4 | 9 | true | true | 1 | 3`:
 - 4 tabele noi cu RLS activ;
-- 10 funcții;
+- 9 funcții;
 - vizitatorii nu le pot apela;
 - utilizatorii nu pot scrie direct în cereri și Match-uri;
 - coloana `open_to_proposals` există;
@@ -169,7 +171,6 @@ Aceeași interogare este verificată automat în `tests/db/invest.test.sql`.
 **Înainte de aplicare**, aplicația funcționează ca până acum:
 - Oportunitățile, Investitorii, Salvatele și Cererile de investiție afișează „Funcțiile pentru investitori nu
   sunt încă disponibile în baza de date…”;
-- „BuildIT în cifre” nu apare;
 - cererile de colaborare din etapa 7 funcționează normal.
 
 ---
@@ -178,17 +179,17 @@ Aceeași interogare este verificată automat în `tests/db/invest.test.sql`.
 
 | Tip | Ce acoperă | Unde a rulat |
 |---|---|---|
-| Baza de date | `invest.test.sql` **130/0**: oferta (validări, PT428, ciorne, proiecte vechi), cereri, Match reciproc, 30 de zile, limite, închideri automate, acord explicit, E2, E7, salvate, oportunități, investitori, statistici fără dubluri, interogarea de verificare. Tot aici: `rls.test.sql` 277/0 și `collab.test.sql` 119/0 | **Local**: Postgres 16 temporar (`npm run test:db`), ambele moduri de expunere |
+| Baza de date | `invest.test.sql` **124/0**: oferta (validări, PT428, ciorne, proiecte vechi), cereri, Match reciproc, 30 de zile, limite, închideri automate, acord explicit, E2, E7, salvate, oportunități, investitori, lipsa statisticilor pentru utilizatori, interogarea de verificare. Tot aici: `rls.test.sql` 277/0 și `collab.test.sql` 119/0 | **Local**: Postgres 16 temporar (`npm run test:db`), ambele moduri de expunere |
 | Concurență | `invest-concurrency.sh` 9/9: rafală interes + propunere → exact o conexiune; 4 trimiteri identice → o cerere; acceptare vs. retragere; 25 de cereri paralele → exact 20. Plus concurența etapei 7 (17/17) | **Local** |
-| Unitare și randare | `npm test`: 93 de teste unitare și 947 de verificări de randare (ofertă, filtre, API, stări, E7, Cereri mixte, statistici, Setări) | **Local** |
-| Browser | `npm run test:e2e`: 46 de pași. Etapa 8 acoperă publicarea cu ofertă obligatorie, Descoperă pentru Investitor, Oportunități cu filtre de sumă și tip, salvare și Salvate, „Sunt interesat”, E7 (proprietarul vede numărul, alt creator nu), acceptarea și Match-ul, statisticile, propunerea doar cu acordul din Setări, refuzul și cele 30 de zile, retragerea acordului. Pe telefon: fără depășirea lățimii ecranului | **Local**, Chromium, **server Supabase simulat**, la 360, 390 și 1366 px |
+| Unitare și randare | `npm test`: 93 de teste unitare și 941 de verificări de randare (ofertă, filtre, API, stări, E7, Cereri mixte, Acasă fără statistici, Setări) | **Local** |
+| Browser | `npm run test:e2e`: 46 de pași. Etapa 8 acoperă publicarea cu ofertă obligatorie, Descoperă pentru Investitor, Oportunități cu filtre de sumă și tip, salvare și Salvate, „Sunt interesat”, E7 (proprietarul vede numărul, alt creator nu), acceptarea și Match-ul, Acasă fără statistici, propunerea doar cu acordul din Setări, refuzul și cele 30 de zile, retragerea acordului. Pe telefon: fără depășirea lățimii ecranului | **Local**, Chromium, **server Supabase simulat**, la 360, 390 și 1366 px |
 | buildit-dev | `tests/rls-remote.mjs`, secțiunea 2g (detalii mai jos) | **Nerulat**: necesită aplicarea migrării și eticheta `verifica-buildit-dev` pe PR #2 |
 
 ### Ce verifică automat pe buildit-dev (după aplicarea migrării)
 
 - **Vizitatorul** nu poate apela funcțiile noi și nu poate citi tabelele noi.
 - Pentru A, B și C:
-  - statisticile sunt patru numere agregate;
+  - `platform_stats` nu poate fi apelată (statisticile nu sunt disponibile utilizatorilor);
   - cererile, Match-urile și salvările vizibile sunt doar proprii;
   - scrierile directe sunt refuzate;
   - lista Investitorilor nu conține bugete.
@@ -216,7 +217,7 @@ Folosește trei conturi: **A** (Creator), **C** (Investitor) și, opțional, **B
 Verifică pe telefon cel puțin pașii 2, 3, 5 și 7.
 
 1. **Fără migrare** (opțional, înainte de aplicare): ca Investitor, Match → Oportunități afișează mesajul
-   despre funcțiile lipsă. Acasă nu apare „BuildIT în cifre”. Cererile de colaborare merg normal.
+   despre funcțiile lipsă. Cererile de colaborare merg normal.
 2. **Oferta (A):** editează un proiect publicat care caută Investiție.
    - Fără ofertă, „Publică” sau „Salvează” afișează eroarea pentru ofertă.
    - Alege Participație 10%, apoi completează destinația.
@@ -236,8 +237,8 @@ Verifică pe telefon cel puțin pașii 2, 3, 5 și 7.
    - B (sau alt cont) deschide proiectul lui A și nu vede numărul investitorilor interesați.
    - A vede pe proiectul propriu „1 investitor interesat (vizibil doar ție)”.
    - A vede insigna și cererea în Match → Cereri → Primite.
-7. **Match (A):** Acceptă → „Match realizat!”, cu nota că nu reprezintă o investiție. Acasă → „Conexiuni cu
-   Investitori” crește cu 1.
+7. **Match (A):** Acceptă → „Match realizat!”, cu nota că nu reprezintă o investiție. Acasă nu există
+   statistici pentru niciun utilizator (nici A, nici C).
 8. **Acord (C):** Setări → „Accept propuneri de la Creatori”. Opțiunea se salvează imediat. Apoi A vede C în
    Match → Investitori, fără buget.
 9. **Propunere (A → C):** profilul lui C → „Propune proiectul” → alege un alt proiect cu ofertă → trimite.
@@ -267,11 +268,7 @@ Verifică pe telefon cel puțin pașii 2, 3, 5 și 7.
    - Regula se aplică doar salvărilor făcute de utilizatori, nu migrărilor sau operațiunilor administrative.
 3. **Destinația investiției este obligatorie.** Aceasta este singura informație comună tuturor variantelor.
 4. **„Condiții negociabile”** apare doar fără „Negociabil” și cu o variantă concretă, ca să nu se repete.
-5. **Statistici:** numără profilurile, proiectele publicate, Match-urile între Creatori (inclusiv cele
-   încheiate) și conexiunile cu Investitori (inclusiv cele încheiate).
-   - Conturile șterse și proiectele lor nu se mai numără.
-   - Cu puțini utilizatori, numerele mici pot sugera activitate redusă. Secțiunea se poate ascunde ușor dacă
-     preferi.
+5. **Statistici:** mutate în panoul de administrare (etapa 9); vezi „E6 modificată”.
 6. **Propunerea către un investitor fără acord** este permisă doar dacă acesta și-a arătat deja interesul
    pentru acel proiect. Atunci devine Match reciproc, fără a fi o propunere nesolicitată.
 7. **Setarea „Accept propuneri”** se salvează imediat, separat de formularul de profil. Astfel, închiderea

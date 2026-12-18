@@ -4,7 +4,8 @@
 pașii de verificare se află în [etapa-8-investitori.md](etapa-8-investitori.md). Textul de mai jos este
 propunerea inițială (15 decembrie 2026), păstrată pentru context. Unde diferă, are prioritate ghidul de
 implementare. De exemplu, Descoperă nu mai are filtre de investiție pentru Investitor; acestea sunt în
-Match → Oportunități.
+Match → Oportunități. **E6 a fost modificată** (18 decembrie 2026): statisticile sunt doar pentru
+administrator (etapa 9), nu pe Acasă.
 
 ## 1. Scop și limite
 

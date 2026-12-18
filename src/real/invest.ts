@@ -18,7 +18,6 @@ export type OppCursor={publishedAt:string;id:string};
 export type InvestorCard={id:string;display_name:string;avatar_path:string|null;bio:string;city:string;company:string;industries:string;objectives:string;created_at:string;avatarUrl?:string};
 export type InvestorFilters={search:string;industry:string;city:string};
 export type InvestorCursor={createdAt:string;id:string};
-export type PlatformStats={users:number;published_projects:number;creator_matches:number;investor_connections:number};
 
 export const defaultOppFilters=():OppFilters=>({search:'',industry:'',stage:'',city:'',includeRemote:true,minAmount:'',maxAmount:'',includeUnknown:false,offerTypes:[]});
 export const defaultInvestorFilters=():InvestorFilters=>({search:'',industry:'',city:''});
@@ -79,7 +78,6 @@ export type InvestApi={
  save(project:string):Promise<void>;
  unsave(project:string):Promise<void>;
  investors(selfId:string,f:InvestorFilters,cursor?:InvestorCursor|null):Promise<{people:InvestorCard[];next:InvestorCursor|null}>;
- stats():Promise<PlatformStats>;
  /** null: migrarea etapei 8 nu este aplicată (coloana lipsește). */
  openToProposals(userId:string):Promise<boolean|null>;
  /** „Accept propuneri de la Creatori” (coloană pe care utilizatorul o poate modifica oricum din Setări). */
@@ -123,11 +121,6 @@ export function createInvestApi(client:SupabaseClient):InvestApi{
    await sign(page,p=>p.avatar_path,(p,u)=>{p.avatarUrl=u});
    const last=page.at(-1);
    return {people:page,next:rows.length>OPP_PAGE&&last?{createdAt:last.created_at,id:last.id}:null};
-  },
-  async stats(){
-   const {data,error}=await client.rpc('platform_stats');fail(error);
-   const r=((Array.isArray(data)?data[0]:data)??{}) as Record<string,unknown>;
-   return {users:Number(r.users??0),published_projects:Number(r.published_projects??0),creator_matches:Number(r.creator_matches??0),investor_connections:Number(r.investor_connections??0)};
   },
   async openToProposals(userId){
    const {data,error}=await client.from('profiles').select('open_to_proposals').eq('id',userId).maybeSingle();

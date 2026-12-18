@@ -780,8 +780,9 @@ test('offer migration: rules enforced in the database (publish rule, RLS, privat
  const m=readFileSync(new URL('../supabase/migrations/20261229000000_investor_connections.sql',import.meta.url),'utf8');
  for(const t of ['create table if not exists public.project_offers','alter table public.project_offers enable row level security','constraint trigger projects_offer_required','deferrable initially deferred',"errcode = 'PT428'",
   'open_to_proposals boolean not null default false','create table if not exists public.invest_requests','create table if not exists public.invest_matches','invest_requests_one_pending','create table if not exists public.saved_projects',
-  'create or replace function public.platform_stats()','revoke all on function public.send_invest_request','security invoker'])assert.ok(m.includes(t),t);
- assert.ok(!/investor_min_budget|investor_max_budget/.test(m.slice(m.indexOf('function public.discover_investors'),m.indexOf('function public.platform_stats'))),'bugetul nu apare în lista Investitorilor');
+  'revoke all on function public.send_invest_request','security invoker'])assert.ok(m.includes(t),t);
+ assert.ok(!m.includes('platform_stats'),'E6 modificată: statisticile nu sunt expuse utilizatorilor');
+ assert.ok(!/investor_min_budget|investor_max_budget/.test(m.slice(m.indexOf('function public.discover_investors'),m.indexOf('-- 7. Permisiuni pe funcții'))),'bugetul nu apare în lista Investitorilor');
 });
 
 // ---------------------------------------------------------------------------
@@ -814,7 +815,6 @@ test('invest api: own projects dropped, offer parsed, one signing call; saved, s
   rpc:(name:string,args?:unknown)=>{calls.push({name,args});
    if(name==='discover_opportunities')return Promise.resolve({data:rows,error:null});
    if(name==='my_saved_projects')return Promise.resolve({data:[{project_id:'p1',saved_at:'t',available:true,...row(1)},{project_id:'gone',saved_at:'t',available:false}],error:null});
-   if(name==='platform_stats')return Promise.resolve({data:[{users:6,published_projects:3,creator_matches:1,investor_connections:2}],error:null});
    return Promise.resolve({data:[],error:null})},
   storage:{from:()=>({createSignedUrls:(paths:string[])=>{calls.push({name:'sign',args:paths});return Promise.resolve({data:paths.map(p=>({path:p,signedUrl:'u/'+p,error:null})),error:null})}})},
   from:(t:string)=>({
@@ -834,7 +834,7 @@ test('invest api: own projects dropped, offer parsed, one signing call; saved, s
  const s=await api.saved();assert.equal(s.length,2);assert.equal(s[1].available,false);assert.equal(s[1].card,null,'indisponibil: fără detalii');assert.equal(s[0].card?.title,'T1');
  await api.save('p9');assert.deepEqual(calls.find(c=>c.name==='insert:saved_projects')!.args,{project_id:'p9'},'user_id implicit în baza de date');
  await api.unsave('p9');assert.deepEqual(calls.find(c=>c.name==='delete:saved_projects')!.args,{c:'project_id',v:'p9'});
- assert.deepEqual(await api.stats(),{users:6,published_projects:3,creator_matches:1,investor_connections:2});
+ assert.equal('stats' in api,false,'fără statistici pentru utilizatori');
  assert.equal(await api.openToProposals('me'),true);
  await api.setOpenToProposals('me',false);assert.deepEqual(calls.find(c=>c.name==='update:profiles')!.args,{v:{open_to_proposals:false},c:'id',id:'me'});
 });

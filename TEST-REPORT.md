@@ -837,3 +837,21 @@ Ghid: [docs/etapa-8-investitori.md](docs/etapa-8-investitori.md). Migrarea
 ### Manual (Vercel Preview)
 
 Nicio verificare manuală raportată încă pentru etapa 8. Pașii sunt în ghid.
+
+### Etapa 8 · corecție E6 (18 decembrie 2026, înainte de aplicarea migrării)
+
+Statisticile platformei sunt doar pentru administrator (etapa 9):
+- `platform_stats()` a fost scoasă din `20261229000000_investor_connections.sql`;
+- „BuildIT în cifre” a fost eliminat de pe Acasă.
+
+Executate și trecute — **local**:
+- `npm run test:db`: `invest.test.sql` **124/0**, cu verificarea că funcția nu există și cu interogarea de
+  verificare `4 | 9 | true | true | 1 | 3`. Concurența investițiilor 9/9; `rls.test.sql` 277/0,
+  `collab.test.sql` 119/0, concurența etapei 7 17/17. Toate în ambele moduri.
+- `npm test`: 93 de teste unitare și 941 de verificări de randare (Acasă fără statistici pentru ambele roluri).
+- lint și build: fără erori.
+
+Executate și trecute — **simulat**: `npm run test:e2e`, 46 de pași la 360, 390 și 1366 px; Acasă nu afișează
+statistici.
+
+Pregătit pe buildit-dev: `tests/rls-remote.mjs` verifică faptul că A, B și C nu pot apela `platform_stats`.

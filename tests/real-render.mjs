@@ -405,13 +405,10 @@ await build({entryPoints:['src/real/Invest.tsx'],bundle:true,platform:'node',for
   has(html(React.createElement(C.RequestsView,{mode:'investor',state:{data:{requests:[],matches:[]},status:'ready'},tab:'received',setTab:noop,ctx,nav:noop})),'Accept propuneri de la Creatori','investitor: cereri goale');
   const mixed=html(React.createElement(C.RequestsView,{state:{data:{requests:[{...rq,kind:'interes',is_owner:true}],matches:[]},status:'ready'},tab:'received',setTab:noop,ctx,nav:noop}));has(mixed,'Investitor interesat','creator: interes primit');has(mixed,'>Investiție<','creator: eticheta domeniului');
   const m=html(React.createElement(C.MatchModal,{notice:{project:'Atelier verde',other:'Vlad',domain:'investitie'},close:noop,open:noop}));has(m,'să discutați despre o investiție','Match investitor');has(m,'nu reprezintă o investiție','Match investitor: fără obligații');}
- // „BuildIT în cifre”: doar totaluri; fără secțiune dacă lipsesc datele
- {const h=html(React.createElement(I.PlatformStatsView,{stats:{users:1234,published_projects:12,creator_matches:3,investor_connections:2}}));
-  for(const t of ['BuildIT în cifre','Utilizatori înregistrați','1.234','Proiecte publicate','Match-uri între Creatori','Conexiuni cu Investitori','nu sunt investiții efectuate'])has(h,t,'statistici');}
- assert.equal(html(React.createElement(I.PlatformStatsView,{stats:'missing'})),'','fără migrare: fără cifre');checks++;
- assert.equal(html(React.createElement(I.PlatformStatsView,{stats:'error'})),'','eroare: fără cifre inventate');checks++;
+ // E6 modificată: statisticile platformei nu apar utilizatorilor (doar administratorului, etapa 9)
+ assert.equal(I.PlatformStatsView,undefined,'fără componenta de statistici pentru utilizatori');checks++;
  // Integrare: Acasă și Setări
- for(const roles of [['creator'],['investor']]){store.set('buildit-real-mode',JSON.stringify({userId:'A',role:roles[0]}));has(view('home',roles),'BuildIT în cifre',`acasă ${roles[0]}: statistici`)}
+ for(const roles of [['creator'],['investor']]){store.set('buildit-real-mode',JSON.stringify({userId:'A',role:roles[0]}));{const h=view('home',roles);lacks(h,'BuildIT în cifre',`acasă ${roles[0]}: fără statistici`);lacks(h,'Utilizatori înregistrați',`acasă ${roles[0]}: fără statistici`)}}
  store.set('buildit-real-mode',JSON.stringify({userId:'A',role:'investor'}));
  {const h=view('home',['investor']);has(h,'Oportunități','acasă investitor');has(h,'Proiecte salvate','acasă investitor');lacks(h,'Interesul investitorilor','acasă: fără text învechit');}
  has(view('settings',['investor']),'Se încarcă setarea pentru propuneri','setări investitor');lacks(view('settings',['creator']),'propuneri','setări creator: fără setarea investitorului');

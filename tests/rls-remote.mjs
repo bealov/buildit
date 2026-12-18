@@ -558,17 +558,13 @@ async function run(){
  const MISSING8='funcțiile lipsesc: aplică migrarea 20261229000000_investor_connections.sql';
  const miss8=e=>['PGRST202','42883','PGRST205','42P01','42703','PGRST204'].includes(codeOf(e));
  const rpc8=async(u,fn,args)=>{const r=await u.c.rpc(fn,args);if(miss8(r.error))fail(MISSING8);return r};
- await check('vizitator: nu poate citi oportunități, investitori, statistici, oferte, cereri sau salvări de investiții',async()=>{
-  for(const [fn,args] of [['discover_opportunities',{}],['discover_investors',{}],['platform_stats',{}],['my_invest_requests',{}],['my_invest_matches',{}],['my_saved_projects',{}],['send_invest_request',{p_project:'00000000-0000-4000-8000-000000000000'}]])if(!(await anon.rpc(fn,args)).error)fail(fn+': operațiunea a fost PERMISĂ');
+ await check('vizitator: nu poate citi oportunități, investitori, oferte, cereri sau salvări de investiții',async()=>{
+  for(const [fn,args] of [['discover_opportunities',{}],['discover_investors',{}],['my_invest_requests',{}],['my_invest_matches',{}],['my_saved_projects',{}],['send_invest_request',{p_project:'00000000-0000-4000-8000-000000000000'}]])if(!(await anon.rpc(fn,args)).error)fail(fn+': operațiunea a fost PERMISĂ');
   for(const t of ['project_offers','invest_requests','invest_matches','saved_projects'])mustBeDenied(await anon.from(t).select('*').limit(1));
  });
  for(const u of [A,B,...(C?[C]:[])]){
-  await check(`${u.label}: statisticile „BuildIT în cifre” sunt doar 4 numere agregate (migrarea 20261229000000 este aplicată)`,async()=>{
-   const r=await rpc8(u,'platform_stats',{});if(r.error)fail('cod '+codeOf(r.error));
-   const row=r.data?.[0];if(!row)fail('fără rezultat');
-   if(!same(Object.keys(row).sort(),['creator_matches','investor_connections','published_projects','users']))fail('câmpuri neașteptate');
-   if(Object.values(row).some(v=>!Number.isInteger(Number(v))||Number(v)<0))fail('valori invalide');
-   if(Number(row.users)<2)fail('numărul de utilizatori este prea mic');
+  await check(`${u.label}: statisticile platformei NU sunt disponibile utilizatorilor (E6 modificată; doar administratorul, etapa 9)`,async()=>{
+   const r=await u.c.rpc('platform_stats');if(!r.error)fail('statisticile au fost returnate');
   });
   await check(`${u.label}: cererile, Match-urile și salvările de investiții vizibile sunt doar proprii; scrierea directă este refuzată`,async()=>{
    const q=await u.c.from('invest_requests').select('owner_id,investor_id').limit(1000);if(miss8(q.error))fail(MISSING8);if(q.error)fail('cod '+codeOf(q.error));

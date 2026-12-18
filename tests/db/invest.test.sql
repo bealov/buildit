@@ -53,13 +53,12 @@ insert into public.project_offers (project_id, types, equity_pct, purpose, multi
 select t.expect_true('tabelele noi au RLS activ', $$select count(*) = 4 and bool_and(relrowsecurity) from pg_class where relname in ('project_offers', 'invest_requests', 'invest_matches', 'saved_projects') and relnamespace = 'public'::regnamespace$$);
 select t.expect_true('cereri și conexiuni: fără scrieri directe', $$select bool_and(not has_table_privilege('authenticated', c, p) and not has_table_privilege('anon', c, p)) from unnest(array['public.invest_requests', 'public.invest_matches']) c, unnest(array['INSERT', 'UPDATE', 'DELETE']) p$$);
 select t.expect_true('vizitatorii nu au acces la tabelele noi', $$select bool_and(not has_table_privilege('anon', c, 'SELECT')) from unnest(array['public.project_offers', 'public.invest_requests', 'public.invest_matches', 'public.saved_projects']) c$$);
-select t.expect_true('vizitatorii nu pot apela funcțiile noi (10)', $$select count(*) = 10 and bool_and(not has_function_privilege('anon', oid, 'execute')) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('send_invest_request', 'respond_invest_request', 'withdraw_invest_request', 'end_invest_match', 'my_invest_requests', 'my_invest_matches', 'discover_opportunities', 'my_saved_projects', 'discover_investors', 'platform_stats')$$);
+select t.expect_true('vizitatorii nu pot apela funcțiile noi (9)', $$select count(*) = 9 and bool_and(not has_function_privilege('anon', oid, 'execute')) from pg_proc where pronamespace = 'public'::regnamespace and proname in ('send_invest_request', 'respond_invest_request', 'withdraw_invest_request', 'end_invest_match', 'my_invest_requests', 'my_invest_matches', 'discover_opportunities', 'my_saved_projects', 'discover_investors')$$);
 select t.expect_true('funcțiile interne nu pot fi apelate de utilizatori', $$select count(*) = 8 and bool_and(not has_function_privilege('authenticated', oid, 'execute')) from pg_proc where pronamespace = 'private'::regnamespace and proname in ('project_offer_before_write', 'offer_problem', 'offer_required', 'invest_lock_pair', 'invest_upsert_match', 'invest_project_changed', 'invest_profile_changed', 'saved_projects_limit')$$);
-select t.expect_true('funcțiile SECURITY DEFINER noi au search_path gol', $$select bool_and(proconfig @> array['search_path=""']) from pg_proc where proname in ('send_invest_request', 'respond_invest_request', 'withdraw_invest_request', 'end_invest_match', 'my_invest_requests', 'my_invest_matches', 'platform_stats', 'offer_problem', 'offer_required', 'invest_upsert_match')$$);
+select t.expect_true('funcțiile SECURITY DEFINER noi au search_path gol', $$select bool_and(proconfig @> array['search_path=""']) from pg_proc where proname in ('send_invest_request', 'respond_invest_request', 'withdraw_invest_request', 'end_invest_match', 'my_invest_requests', 'my_invest_matches', 'offer_problem', 'offer_required', 'invest_upsert_match')$$);
 select t.expect_true('„Accept propuneri” este oprit implicit pentru toate profilurile existente', $$select bool_and(not open_to_proposals) from public.profiles$$);
 select t.expect_true('proiectele existente nu primesc oferte completate automat', $$select not exists (select 1 from public.project_offers where project_id = 'a5000000-0000-4000-8000-000000000005')$$);
 :asAnon
-select t.expect_error('vizitator: nu poate citi statisticile', $$select * from public.platform_stats()$$, array['42501']);
 select t.expect_error('vizitator: nu își poate arăta interesul', $$select * from public.send_invest_request('a4000000-0000-4000-8000-000000000004')$$, array['42501']);
 :asAdmin
 
@@ -325,29 +324,20 @@ select t.expect_true('investitori: rezultatul nu conține bugetul sau stadiul', 
 select t.expect_rows('V: nu se vede pe sine în lista investitorilor', $$select 1 from public.discover_investors() where id = auth.uid()$$, 0);
 
 -- ---------------------------------------------------------------------------
--- 12. Statistici (doar totaluri)
+-- 12. Fără statistici pentru utilizatori (E6 modificată: doar administratorul, etapa 9)
 -- ---------------------------------------------------------------------------
 :asAdmin
-insert into public.collab_matches (project_id, project_title, owner_id, member_id, via) values (:'P2', 'Doar colegi', :'O', :'C', 'acceptare');
-update public.collab_matches set ended_at = now(), ended_by = :'O';
-:asK
-select t.expect_true('statistici: utilizatori = profiluri (K, cu ambele roluri, o singură dată) = 6', $$select users = 6 from public.platform_stats()$$);
-select t.expect_true('statistici: proiecte publicate = 4 (P1, P2, P4 și niciuna dintre ciorne)', $$select published_projects = (select count(*) from public.projects where status = 'published') from public.platform_stats()$$);
-select t.expect_true('statistici: Match-uri între Creatori include istoricul (1 încheiat)', $$select creator_matches = 1 from public.platform_stats()$$);
-select t.expect_true('statistici: conexiuni cu Investitori = 2 (O–V reactivat o dată, O–W)', $$select investor_connections = 2 from public.platform_stats()$$);
-select t.expect_true('statistici: un singur rând cu 4 totaluri, fără identificatori', $$select count(*) = 1 from public.platform_stats()$$);
-select t.expect_true('statistici: rezultatul are doar coloanele agregate', $$select pg_get_function_result('public.platform_stats()'::regprocedure) = 'TABLE(users bigint, published_projects bigint, creator_matches bigint, investor_connections bigint)'$$);
-:asAdmin
+select t.expect_true('platform_stats nu există (statisticile nu sunt expuse utilizatorilor)', $$select not exists (select 1 from pg_proc where proname = 'platform_stats')$$);
 
-select t.expect_true('interogarea de verificare din docs/etapa-8-investitori.md dă 4 | 10 | true | true | 1 | 3', $$select row(q.*)::text = '(4,10,t,t,1,3)' from (
+select t.expect_true('interogarea de verificare din docs/etapa-8-investitori.md dă 4 | 9 | true | true | 1 | 3', $$select row(q.*)::text = '(4,9,t,t,1,3)' from (
   select
     (select count(*) from pg_tables where schemaname = 'public' and tablename in ('project_offers', 'invest_requests', 'invest_matches', 'saved_projects') and rowsecurity) as tabele_cu_rls,
     (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname in ('send_invest_request', 'respond_invest_request', 'withdraw_invest_request', 'end_invest_match',
-        'my_invest_requests', 'my_invest_matches', 'discover_opportunities', 'my_saved_projects', 'discover_investors', 'platform_stats')) as functii,
+        'my_invest_requests', 'my_invest_matches', 'discover_opportunities', 'my_saved_projects', 'discover_investors')) as functii,
     (select bool_and(not has_function_privilege('anon', p.oid, 'execute')) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.proname in ('send_invest_request', 'respond_invest_request', 'withdraw_invest_request', 'end_invest_match',
-        'my_invest_requests', 'my_invest_matches', 'discover_opportunities', 'my_saved_projects', 'discover_investors', 'platform_stats')) as vizitatori_fara_acces,
+        'my_invest_requests', 'my_invest_matches', 'discover_opportunities', 'my_saved_projects', 'discover_investors')) as vizitatori_fara_acces,
     (select bool_and(not has_table_privilege('authenticated', t, op)) from unnest(array['public.invest_requests', 'public.invest_matches']) t,
       unnest(array['INSERT', 'UPDATE', 'DELETE']) op) as fara_scrieri_directe,
     (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = 'open_to_proposals') as coloana_profil,

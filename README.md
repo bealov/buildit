@@ -154,7 +154,7 @@ Pentru Creator, Match are fila **Investitori**, iar pe profilul unui investitor 
 
 Oferta („Ce oferi investitorilor?”) este obligatorie la publicarea unui proiect care caută investiție. Variante: participație, procent din profit, rambursare cu dobândă, negociabil sau altă formă. Proiectele publicate înainte rămân funcționale, fără completări fictive.
 
-Pe Acasă, „BuildIT în cifre” arată patru totaluri agregate: utilizatori, proiecte publicate, Match-uri între Creatori și conexiuni cu Investitori.
+Statisticile generale ale platformei nu sunt afișate utilizatorilor. Vor fi accesibile doar unui cont de administrator, într-un panou separat (etapa 9).
 
 Un Match înseamnă doar intenția reciprocă de a discuta; nu este o investiție. Regulile etapei 7 (o cerere activă per pereche, 30 de zile, limite, contact cu acord) se aplică în tabele separate.
 

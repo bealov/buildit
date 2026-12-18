@@ -1,4 +1,4 @@
-// Etapa 8 · Interfața pentru investitori: oferta Creatorului, Oportunități, Salvate, Investitori, propuneri și „BuildIT în cifre”.
+// Etapa 8 · Interfața pentru investitori: oferta Creatorului, Oportunități, Salvate, Investitori și propuneri.
 // Regulile (cine vede ce, cine poate trimite, limite, Match reciproc) sunt aplicate în baza de date; aici doar afișare și acțiuni.
 // Un Match înseamnă intenția reciprocă de a începe o discuție. Nu este o investiție și nu creează obligații.
 import React,{useEffect,useRef,useState,type ReactNode} from 'react';
@@ -12,7 +12,7 @@ import {STAGES,investmentLabel,locationLabel,stageName,type PublicProject} from 
 import {projectTitle} from './people.ts';
 import {OFFER_DISCLAIMER,OFFER_LIMITS,OFFER_TYPES,investorsText,offerFromForm,offerLines,offerSummary,showsTermsNegotiable,type Offer,type OfferForm,type OfferType} from './offer.ts';
 import {INVEST_MIGRATION_TEXT,defaultInvestorFilters,defaultOppFilters,investMissing,investorFilterCount,oppFilterCount,oppFiltersProblem,sameJson,setAmounts,toggleOfferType,
- type InvestApi,type InvestorCard,type InvestorCursor,type InvestorFilters,type OppCursor,type OppFilters,type OpportunityCard,type PlatformStats,type SavedProject} from './invest.ts';
+ type InvestApi,type InvestorCard,type InvestorCursor,type InvestorFilters,type OppCursor,type OppFilters,type OpportunityCard,type SavedProject} from './invest.ts';
 import {MESSAGE_MAX,cleanMessage,collabErrorMessage,dateText,errorCode,interestedInvestors,messageProblem,pairState,type CollabApi,type CollabData,type PairState,type SendResult} from './collab.ts';
 
 type ErrorInfo={code:string;hint:string};
@@ -406,30 +406,6 @@ function ProposeDialog({investor,projects,data,ctx,close}:{investor:{id:string;n
   <Button type="submit" disabled={busy||!chosen||state.kind==='match'||state.kind==='sent'}><Send size={16}/> {busy?'Se trimite…':state.kind==='received'?'Propune și fă Match':'Trimite propunerea'}</Button>
   <Button secondary onClick={close}>Anulează</Button>
  </form></Modal>;
-}
-
-// ---------------------------------------------------------------------------
-// Acasă · „BuildIT în cifre”
-// ---------------------------------------------------------------------------
-const intFmt=new Intl.NumberFormat('ro-RO');
-export function PlatformStatsView({stats}:{stats:PlatformStats|null|'error'|'missing'}){
- if(stats==='missing'||stats==='error')return null; // fără migrare sau fără conexiune: secțiunea nu apare (fără cifre inventate)
- const v=(n:number|undefined)=>stats?intFmt.format(n??0):'…';
- return <section className="platform-stats" aria-label="BuildIT în cifre"><h2 className="stats-title">BuildIT în cifre</h2>
-  <div className="stats stats-4">
-   <div className="stat"><small>Utilizatori înregistrați</small><strong>{v(stats?.users)}</strong></div>
-   <div className="stat"><small>Proiecte publicate</small><strong>{v(stats?.published_projects)}</strong></div>
-   <div className="stat"><small>Match-uri între Creatori</small><strong>{v(stats?.creator_matches)}</strong></div>
-   <div className="stat"><small>Conexiuni cu Investitori</small><strong>{v(stats?.investor_connections)}</strong></div>
-  </div>
-  <p className="caption">Totaluri reale, inclusiv conexiunile încheiate. Conexiunile cu investitorii nu sunt investiții efectuate.</p>
- </section>;
-}
-
-export function PlatformStatsLoader({api}:{api:InvestApi}){
- const [stats,setStats]=useState<PlatformStats|null|'error'|'missing'>(null);
- useEffect(()=>{let on=true;api.stats().then(s=>{if(on)setStats(s)},e=>{if(on)setStats(investMissing(e)?'missing':'error')});return()=>{on=false}},[]);
- return <PlatformStatsView stats={stats}/>;
 }
 
 // ---------------------------------------------------------------------------

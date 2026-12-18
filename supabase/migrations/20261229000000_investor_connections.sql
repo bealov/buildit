@@ -18,7 +18,8 @@
 --     apar în lista Investitorilor și pot primi propuneri. Investitorul descoperă proiecte și fără această opțiune.
 --   * Bugetul și stadiul preferat al investitorului rămân private (profiles_private) și nu sunt folosite nicăieri.
 --   * Proiecte salvate (saved_projects): doar pentru Investitori, vizibile doar celui care le-a salvat.
---   * Statistici (platform_stats): doar totaluri agregate, pentru utilizatorii autentificați.
+--   * Fără statistici pentru utilizatori: decizia E6 a fost modificată (18 decembrie 2026); statisticile agregate
+--     vor fi disponibile doar administratorului, într-o etapă separată (etapa 9).
 
 begin;
 
@@ -915,27 +916,7 @@ as $$
 $$;
 
 -- ---------------------------------------------------------------------------
--- 7. Statistici: doar totaluri agregate
--- ---------------------------------------------------------------------------
--- Utilizatori: un profil per cont (cei cu ambele roluri nu se dublează). Match-uri și conexiuni: un rând per pereche
--- (proiect, persoană); reactivarea folosește același rând, deci nu se numără de două ori. Se numără și istoricul
--- (conexiunile încheiate). Conexiunile cu Investitori NU sunt investiții efectuate.
-create or replace function public.platform_stats()
-returns table (users bigint, published_projects bigint, creator_matches bigint, investor_connections bigint)
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select (select count(*) from public.profiles),
-         (select count(*) from public.projects where status = 'published'),
-         (select count(*) from public.collab_matches),
-         (select count(*) from public.invest_matches)
-  where auth.uid() is not null
-$$;
-
--- ---------------------------------------------------------------------------
--- 8. Permisiuni pe funcții
+-- 7. Permisiuni pe funcții
 -- ---------------------------------------------------------------------------
 revoke all on function public.send_invest_request(uuid, uuid, text) from public, anon;
 revoke all on function public.respond_invest_request(uuid, boolean) from public, anon;
@@ -946,7 +927,6 @@ revoke all on function public.my_invest_matches() from public, anon;
 revoke all on function public.discover_opportunities(text, text, text, text, boolean, numeric, numeric, boolean, text[], timestamptz, uuid, integer) from public, anon;
 revoke all on function public.my_saved_projects() from public, anon;
 revoke all on function public.discover_investors(text, text, text, timestamptz, uuid, integer) from public, anon;
-revoke all on function public.platform_stats() from public, anon;
 grant execute on function public.send_invest_request(uuid, uuid, text) to authenticated;
 grant execute on function public.respond_invest_request(uuid, boolean) to authenticated;
 grant execute on function public.withdraw_invest_request(uuid) to authenticated;
@@ -956,6 +936,5 @@ grant execute on function public.my_invest_matches() to authenticated;
 grant execute on function public.discover_opportunities(text, text, text, text, boolean, numeric, numeric, boolean, text[], timestamptz, uuid, integer) to authenticated;
 grant execute on function public.my_saved_projects() to authenticated;
 grant execute on function public.discover_investors(text, text, text, timestamptz, uuid, integer) to authenticated;
-grant execute on function public.platform_stats() to authenticated;
 
 commit;
