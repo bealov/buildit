@@ -925,7 +925,8 @@ Rularea a fost reverificată în GitHub pe 18 decembrie 2026: este cea mai recen
 - Ambele migrări au fost aplicate în SQL Editor, iar interogările de verificare au returnat rezultatele
   așteptate:
   - etapa 8: `4 | 9 | true | true | 1 | 3`;
-  - etapa 9: `1 | true | 2 | true | 2 | 0`, înainte de acordarea dreptului de administrator.
+  - etapa 9: rezultatul așteptat din ghid (`1 | true | 2 | true | 2 | 0` înainte de acordarea dreptului de
+    administrator, `… | 1` după).
 - Contul dedicat de administrator a fost creat.
 - Autentificarea cu acest cont funcționează, iar panoul afișează statisticile.
 
