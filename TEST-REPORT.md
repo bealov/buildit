@@ -1156,3 +1156,7 @@ Ce acoperă testele bazei de date:
 - **buildit-dev:** migrarea nu este aplicată. Verificările SQL de după aplicare sunt în ghid, cu rezultatele așteptate
   `4 | true | 2 | true | 8 | 1` și `0 | 0 | 0 | 0 | 0`.
 - **Interfața (9.1-B)** și verificarea pe buildit-dev (9.1-C) nu au început.
+- **Conturile de test:** separarea a fost aprobată. Conturile actuale rămân pentru testarea manuală, iar trei conturi
+  noi vor fi folosite doar de testul automat și excluse din statistici.
+  - Ordinea și pașii sunt în ghid, secțiunea 5.
+  - Testul automat **nu** trebuie rulat după migrare cu conturile vechi.

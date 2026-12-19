@@ -118,6 +118,20 @@ care valoarea va exista (`available_from`). Nu estimează valori și nu complete
 
 **Retenția** nu depinde de perioada selectată: folosește toți utilizatorii eligibili.
 
+**De ce prima valoare a retenției poate apărea după 8 zile.** Notăm cu **S** ziua (parțială) în care începe
+colectarea activității și cu **F = S+1** prima zi completă. Un utilizator înregistrat în ziua *r* este eligibil
+dacă fereastra lui *r+7 … r+13* începe în F sau după (este acoperită integral) și s-a încheiat (*r+13* este cel
+târziu ieri).
+- Cel mai devreme caz este un utilizator înregistrat în ziua *r = F−7*, deci **înainte** de începutul colectării.
+  Fereastra lui este *F … F+6*, acoperită integral, iar valoarea există din ziua *F+7 = S+8*.
+- Data înregistrării este cunoscută din profil, iar activitatea din fereastră este observată complet. Valoarea
+  este, așadar, corectă.
+- Pentru utilizatorii înregistrați **după** începutul colectării, prima valoare apare cel mai devreme în ziua *S+15*.
+- Retenția la 30 de zile are aceeași dată minimă (*S+8*), dar doar pentru cei înregistrați cu aproximativ 30 de
+  zile înainte de colectare.
+- „8 zile” este minimul teoretic. Cu puțini utilizatori, prima valoare apare probabil mai târziu. Până atunci,
+  funcția întoarce 0 eligibili, iar panoul nu afișează niciun procent.
+
 **Graficele** au cel mult ~31 de puncte:
 - pe zile pentru 7 și 30 de zile;
 - pe săptămâni pentru 90 de zile;
@@ -136,47 +150,115 @@ Funcția `private.stats_purge_expired()`:
 
 Nu este nevoie de extensii suplimentare (de exemplu, pg_cron).
 
-## 5. Conturile de test: suprapunerea cu testarea manuală
+## 5. Conturile de test: separarea conturilor automate de cele manuale
 
 **Ce am verificat** (din documentație și din rezultatele raportate):
 - testul automat folosește conturile din secretele `BUILDIT_TEST_A/B/C`;
 - ghidurile etapelor 1–8 folosesc **aceleași** conturi A, B și C pentru pașii manuali;
 - cifrele raportate pe buildit-dev (4 utilizatori: 3 Creatori, 4 Investitori, 3 cu ambele roluri) se potrivesc cu
-  A, B, C și încă un cont. C trebuie să aibă doar rolul Investitor pentru testul automat.
+  A, B, C și încă un cont.
 
-Nu am acces la emailurile conturilor, deci nu pot confirma direct. **Concluzia probabilă:** conturile automate și
-cele manuale sunt aceleași. Dacă le excludem acum, statisticile ar număra un singur utilizator.
+**Decizie (aprobată pe 19 decembrie 2026):** toate conturile actuale rămân pentru testarea **manuală**. Ele conțin
+istoricul verificărilor (StudyMate, Brew & Work, EcoBox). Pentru testul automat se creează trei conturi noi, A₂, B₂
+și C₂, excluse din statistici.
 
-**Recomandare (nu necesită cod nou):**
-1. Păstrează conturile actuale A, B, C pentru testarea **manuală**. Ele conțin istoricul verificărilor (StudyMate,
-   Brew & Work, EcoBox).
-2. Creează trei conturi **noi**, folosite doar de testul automat, din aplicație (Vercel Preview):
-   - înregistrare și confirmarea emailului;
-   - A₂: profil completat, Creator;
-   - B₂: profil completat, Creator;
-   - C₂: doar Investitor.
-3. În GitHub → Settings → Secrets, înlocuiește valorile `BUILDIT_TEST_A/B/C_*` cu noile conturi. Nu trimite
-   emailurile sau parolele în conversație.
-4. Adaugă cele trei conturi noi în lista de excludere (comanda de mai jos).
+### Ce acoperă excluderea
 
-Datele generate până acum de testul automat sunt aproape în întregime eliminate. Proiectele temporare au fost
-șterse la final, iar cererile lor au dispărut odată cu ele.
+Excluderea se aplică la **citire**, la fiecare apel al panoului. Acoperă deci și evenimentele înregistrate
+**înainte** ca un cont să fie adăugat în listă. Sunt excluse:
+- profilul contului, activitatea, retenția și „au interacționat”;
+- proiectele lui, distribuțiile și salvările;
+- cererile și conexiunile, graficele și comparațiile.
+
+Un eveniment este exclus dacă **oricare** dintre persoanele implicate este exclusă.
+
+Limite:
+- **Începutul intervalului „Tot timpul”** se calculează din toate datele, inclusiv ale conturilor excluse. Asta
+  schimbă doar data de început a graficului, nu valorile. Conturile noi sunt mai recente decât datele existente,
+  deci nu are efect.
+- **Panoul actual (etapa 9, `admin_platform_stats`)** nu aplică excluderea până la 9.1-B.
+- **Excluderea retroactivă funcționează 13 luni.** După 13 luni, evenimentele unui cont neexclus rămân fără
+  identificatori și nu mai pot fi excluse. Conturile automate trebuie, așadar, excluse imediat.
+
+### Atenție: testul automat după migrare, cu conturile vechi
+
+Dacă testul automat rulează **după** aplicarea migrării, dar cu secretele încă pe conturile actuale A, B și C,
+jurnalul primește evenimente atribuite unor conturi **manuale**, deci neexcluse:
+- proiecte temporare create;
+- cereri trimise, retrase, refuzate sau închise;
+- acțiuni numărate la „au interacționat”.
+
+Proiectele temporare se șterg la final, dar evenimentele rămân: jurnalul păstrează intenționat istoricul după
+ștergeri. **Statisticile ar fi afectate permanent.** Evenimentele pot fi eliminate doar printr-o intervenție
+manuală, delicată, pe intervalul rulării.
+
+**Regula:** nicio rulare `verifica-buildit-dev` după migrare până când secretele nu indică noile conturi.
+Workflow-ul pornește doar când adaugi eticheta, la rulare manuală sau la „Re-run jobs”, nu la push-uri.
+
+### Ordinea optimă
+
+1. Creezi cele trei conturi noi (pasul A de mai jos).
+2. Actualizezi secretele GitHub (pasul B).
+3. Rulezi testul automat o dată, pentru validare (pasul C), **înainte** de migrare.
+   - Fără migrare nu există jurnal, iar datele temporare se șterg la final, deci nu rămâne nimic de numărat.
+   - Dacă vreo curățare ar eșua, resturile ar aparține conturilor noi, care vor fi excluse.
+4. Aplici migrarea și rulezi verificările (secțiunea 6).
+5. Excluzi conturile noi (secțiunea 6, pasul 6).
+6. De acum, testul automat poate rula oricând: evenimentele lui sunt excluse.
+
+### A. Crearea conturilor (Vercel Preview, conectat la buildit-dev)
+
+1. Folosește trei adrese de email pe care le controlezi și parole puternice, păstrate într-un manager de parole.
+   **Nu le trimite în conversație.**
+2. Înregistrează fiecare cont din aplicație și confirmă emailul din link. Un cont neconfirmat nu se poate autentifica.
+3. Folosește nume ușor de recunoscut, de exemplu „Test automat A”, „Test automat B”, „Test automat C”:
+   - **A₂:** rol **Creator**; completează profilul; nu activa rolul Investitor. Contul începe fără proiecte, deci
+     limita de 20 nu este o problemă.
+   - **B₂:** rol **Creator**; completează profilul și bifează **„Vreau să mă alătur unui proiect”**. Fără această
+     bifă, testele cererilor de colaborare sunt omise.
+     B₂ va apărea în „Descoperă oameni” pentru conturile manuale; numele îl face ușor de recunoscut.
+   - **C₂:** doar **Investitor**; completează profilul; **nu** activa rolul Creator, altfel testul eșuează.
+     Lasă „Accept propuneri de la Creatori” **oprit**: testul verifică refuzul propunerii, iar C₂ nu apare în lista
+     Investitorilor pentru conturile manuale.
+4. Nu folosi aceste conturi pentru testare manuală.
+
+### B. Actualizarea secretelor GitHub
+
+1. Deschide repository-ul și mergi la **Settings** → **Environments** → **buildit-dev** → **Environment secrets**.
+2. Actualizează valorile pentru:
+   - `BUILDIT_TEST_A_EMAIL` și `BUILDIT_TEST_A_PASSWORD`;
+   - `BUILDIT_TEST_B_EMAIL` și `BUILDIT_TEST_B_PASSWORD`;
+   - `BUILDIT_TEST_C_EMAIL` și `BUILDIT_TEST_C_PASSWORD`.
+3. Nu modifica `BUILDIT_TEST_TARGET`, adresa proiectului sau cheia publishable.
+4. Secretele opționale `BUILDIT_TEST_ADMIN_*` rămân neconfigurate.
+
+### C. Rularea de validare (înainte de migrare)
+
+1. Pe PR #2, adaugă eticheta `verifica-buildit-dev`.
+2. Așteaptă rezultatul în Actions („Permisiuni buildit-dev”), apoi scoate eticheta.
+3. Rezultatul așteptat este **0 eșuate**. Numărul de verificări trecute și omise poate diferi puțin față de
+   rularea anterioară (200 / 6), în funcție de profiluri. Raportează doar cele trei numere.
+4. Dacă apare o eroare de tipul „Nu am putut citi profilul contului…” sau „contul C nu este exclusiv Investitor”,
+   corectează profilul contului respectiv și repetă rularea, tot înainte de migrare.
+
+### Comenzi pentru lista de excludere
 
 ```sql
--- Adaugă un cont de test automat (înlocuiește adresa direct în SQL Editor)
+-- Adaugă conturile de test automat (scrie adresele direct în SQL Editor)
 insert into private.stats_excluded (user_id, note)
-select id, 'test automat' from auth.users where email = 'ADRESA_CONTULUI_DE_TEST'
+select id, 'test automat' from auth.users
+where email in ('ADRESA_A2', 'ADRESA_B2', 'ADRESA_C2')
 on conflict (user_id) do nothing;
+
+-- Verificare: numărul și numele conturilor excluse
+-- (verifică numele în editor și raportează doar numărul)
+select count(*) as conturi_excluse, string_agg(p.display_name, ', ') as nume
+from private.stats_excluded e left join public.profiles p on p.id = e.user_id;
 
 -- Scoate un cont din listă
 delete from private.stats_excluded
-where user_id = (select id from auth.users where email = 'ADRESA_CONTULUI_DE_TEST');
-
--- Câte conturi sunt excluse (fără a afișa emailuri)
-select count(*) as conturi_excluse from private.stats_excluded;
+where user_id = (select id from auth.users where email = 'ADRESA_CONTULUI');
 ```
-
-Excluderea se aplică și evenimentelor generate **înainte** de adăugarea în listă, cât timp nu au trecut 13 luni.
 
 ## 6. Pași în Supabase (buildit-dev)
 
@@ -233,11 +315,13 @@ Excluderea se aplică și evenimentelor generate **înainte** de adăugarea în 
    Rezultat așteptat: `? | 0 | true`. Primul număr depinde de conturile tale: probabil 0, dacă toate conturile au
    emailul confirmat. Notează-l, ca să-l comparăm cu panoul din 9.1-B.
 
-6. **Nu adăuga încă nicio excludere.** Mai întâi stabilim conturile pentru testul automat (secțiunea 5).
+6. **Exclude conturile automate** (A₂, B₂, C₂) cu comanda din secțiunea 5, „Comenzi pentru lista de excludere”.
+   Apoi rulează verificarea din aceeași secțiune. Rezultat așteptat: `3 | Test automat A, Test automat B, Test automat C`
+   (sau numele alese de tine). Conturile manuale **nu** se adaugă în listă.
 
-7. Opțional: pe PR #2, scoate și pune la loc eticheta `verifica-buildit-dev`. Verificările existente trebuie să treacă
-   în continuare; triggerele noi nu schimbă comportamentul aplicației. Testul automat generează evenimente pentru
-   conturile lui; după ce acestea sunt adăugate în lista de excludere, evenimentele nu mai sunt numărate.
+7. Abia după pasul 6, testul automat (`verifica-buildit-dev`) poate rula din nou. **Nu rula testul automat între
+   aplicarea migrării și actualizarea secretelor** (vezi secțiunea 5, „Atenție”). Cu ordinea din secțiunea 5,
+   secretele sunt actualizate înainte de migrare, deci regula este respectată automat.
 
 **De ce nu apelăm `admin_dashboard` din SQL Editor:** SQL Editor nu rulează ca un cont autentificat, deci funcția
 răspunde corect cu „Acces restricționat” (42501). Valorile vor fi vizibile în panou, după 9.1-B, cu contul de
