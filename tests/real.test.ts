@@ -913,3 +913,15 @@ test('admin (etapa 9): API, conversie, erori; accesul este decis de baza de date
  assert.ok(!/profile_roles_allowed|insert into public\.profile_roles/.test(m),'rolul de administrator nu este un rol de profil');
  const signup=readFileSync(new URL('../src/real/RealApp.tsx',import.meta.url),'utf8');assert.ok(!/role.{0,20}['"]admin['"]/.test(signup),'„admin” nu poate fi ales în interfață');
 });
+
+test('admin (etapa 9.1-A): migrarea statisticilor extinse păstrează regulile de acces și confidențialitate',()=>{
+ const m=readFileSync(new URL('../supabase/migrations/20261231000000_admin_dashboard.sql',import.meta.url),'utf8');
+ for(const t of ['create table if not exists private.stats_meta','create table if not exists private.stats_excluded','create table if not exists private.user_activity_days','create table if not exists private.stat_events',
+  'alter table private.stat_events enable row level security','alter table private.user_activity_days enable row level security',
+  'revoke all on table private.stats_meta, private.stats_excluded, private.user_activity_days, private.stat_events',
+  "if not private.is_admin(auth.uid()) then","errcode = '42501'","revoke all on function public.admin_dashboard(text) from public, anon",
+  "interval '13 months'",'email_confirmed_at is not null','private.stats_is_excluded'])assert.ok(m.includes(t),t);
+ assert.ok(!/service_role|disable row level security|create policy/i.test(m),'fără service_role, fără RLS dezactivat, fără politici noi');
+ assert.ok(!/message|display_name|email\b(?!_confirmed)|investment_amount|monthly_revenue|investor_min_budget/.test(m.replace(/--.*$/gm,'')),'jurnalul și rezultatul nu folosesc mesaje, nume, emailuri sau date financiare private');
+ assert.ok(!/create or replace function public\.admin_platform_stats/.test(m),'funcția existentă admin_platform_stats nu este modificată');
+});

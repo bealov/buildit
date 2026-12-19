@@ -19,7 +19,9 @@ create table auth.users (
   id uuid primary key,
   email text unique,
   raw_user_meta_data jsonb not null default '{}'::jsonb,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  -- Ca în Supabase (null = email neconfirmat). În teste, conturile sunt confirmate implicit.
+  email_confirmed_at timestamptz default now()
 );
 
 -- La fel ca în Supabase: identificatorul utilizatorului din JWT-ul cererii.

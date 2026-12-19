@@ -61,5 +61,18 @@ for mode in exposure_off exposure_on; do
   fi
   for m in "${MIGRATIONS[@]}"; do run "${mode}_admin" -f "$m" >/dev/null; done
   run "${mode}_admin" -f tests/db/admin.test.sql
+  # Etapa 9.1-A: migrările anterioare, date existente, apoi migrarea nouă (de două ori: completarea inițială
+  # se face o singură dată), apoi testele statisticilor.
+  STATS_MIGRATION=supabase/migrations/20261231000000_admin_dashboard.sql
+  run postgres -c "create database ${mode}_stats" >/dev/null
+  run "${mode}_stats" -f tests/db/supabase-stub.sql >/dev/null
+  if [ "$mode" = exposure_on ]; then
+    run "${mode}_stats" -c "alter default privileges in schema public grant all on tables to anon, authenticated; alter default privileges in schema public grant all on functions to anon, authenticated;" >/dev/null
+  fi
+  for m in "${MIGRATIONS[@]}"; do [ "$m" = "$STATS_MIGRATION" ] || run "${mode}_stats" -f "$m" >/dev/null; done
+  run "${mode}_stats" -f tests/db/admin-dashboard.before.sql >/dev/null
+  run "${mode}_stats" -f "$STATS_MIGRATION" >/dev/null
+  run "${mode}_stats" -f "$STATS_MIGRATION" >/dev/null
+  run "${mode}_stats" -f tests/db/admin-dashboard.test.sql
 done
 echo "Testele bazei de date au trecut în ambele moduri."

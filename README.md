@@ -171,4 +171,6 @@ Panoul este doar de vizualizare.
 
 Accesul e verificat în baza de date. Dreptul de administrator stă în `private.admins`, neexpus prin API. Nu este un rol de profil, nu poate fi ales la înregistrare și se acordă doar din Supabase SQL Editor.
 
-Migrarea `supabase/migrations/20261230000000_admin_panel.sql` nu este încă aplicată. Ghid, crearea contului și interogarea de verificare: [docs/etapa-9-administrare.md](docs/etapa-9-administrare.md).
+Migrarea `supabase/migrations/20261230000000_admin_panel.sql` este aplicată pe buildit-dev. Ghid, crearea contului și interogarea de verificare: [docs/etapa-9-administrare.md](docs/etapa-9-administrare.md).
+
+**Etapa 9.1-A (pregătită, neaplicată):** statistici extinse doar pentru administrator: utilizatori activi și care au interacționat, retenție, activare, proiecte pe categorii, industrii și stadii, cereri pe stări, rate de acceptare, evoluția conexiunilor, comparații cu perioada anterioară. Datele noi (activitatea zilnică, jurnalul de evenimente fără conținut, lista de excludere a conturilor de test) stau în schema `private`, accesibilă doar funcției administratorului; activitatea se păstrează 13 luni. Interfața urmează în 9.1-B. Migrarea: `supabase/migrations/20261231000000_admin_dashboard.sql`; ghid și verificări: [docs/etapa-9-1-statistici.md](docs/etapa-9-1-statistici.md).

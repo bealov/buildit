@@ -1126,3 +1126,33 @@ lentă (de exemplu, limitarea rețelei din instrumentele browserului), comutator
 apare starea finală.
 
 **Starea etapelor 8 și 9:** încheiate, conform deciziei utilizatorului, după această corecție.
+
+## Etapa 9.1-A · Statistici extinse (baza de date) · 19 decembrie 2026
+
+Migrarea `supabase/migrations/20261231000000_admin_dashboard.sql` este **pregătită, dar neaplicată**. Pașii sunt în
+[docs/etapa-9-1-statistici.md](docs/etapa-9-1-statistici.md).
+
+### Executate și trecute — LOCAL (fără buildit-dev)
+
+| Test | Rezultat | Unde |
+|---|---|---|
+| `npm run test:db` | `admin-dashboard.test.sql`: **105 trecute, 0 eșuate**, în ambele moduri (expunere automată oprită și pornită). Baza de test primește migrările anterioare, date existente și apoi migrarea nouă, de două ori (completarea inițială nu se dublează). Suitele existente trec neschimbate: 277, 119 (+ concurența), 124 (+ concurența), 39 | **Local**, Postgres temporar |
+| `npm test` | 95 de teste unitare trecute (1 nou: conținutul migrației), 985 de verificări de randare | **Local** |
+| `npm run lint`, typecheck | fără erori | **Local** |
+
+Ce acoperă testele bazei de date:
+- **accesul:** doar administratorul; tabelele și funcțiile interne sunt inaccesibile prin API;
+- **completarea inițială și jurnalul automat:** inclusiv reactivarea, fără o conexiune nouă;
+- **activitatea zilnică;**
+- **valorile exacte pentru 7, 30 și 90 de zile și „Tot timpul”;**
+- **`null` și data de disponibilitate** acolo unde datele nu acoperă perioada;
+- **excluderea conturilor de test** (reversibilă) și a celor neconfirmate;
+- **ștergerea unui cont:** istoricul rămâne fără identificatori; contul exclus este șters complet;
+- **eliminarea datelor după 13 luni:** automată, cel mult o dată pe zi, și manuală;
+- **rezultatul:** doar agregate, fără identificatori, emailuri, titluri sau mesaje.
+
+### Neexecutate încă
+
+- **buildit-dev:** migrarea nu este aplicată. Verificările SQL de după aplicare sunt în ghid, cu rezultatele așteptate
+  `4 | true | 2 | true | 8 | 1` și `0 | 0 | 0 | 0 | 0`.
+- **Interfața (9.1-B)** și verificarea pe buildit-dev (9.1-C) nu au început.
